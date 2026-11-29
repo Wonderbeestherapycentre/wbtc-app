@@ -19,6 +19,8 @@ interface FeeSummaryItem {
     therapyBreakdown: Record<string, number>;
     assignedTherapyBreakdown: Record<string, number>;
     therapyFees: Record<string, number>;
+    therapyAmounts?: Record<string, number>;
+    therapyMonths?: Record<string, number>;
 }
 
 interface FeesTableProps {
@@ -100,9 +102,14 @@ export default function FeesTable({ data, role }: FeesTableProps) {
                                                 <div className="flex flex-col gap-0.5">
                                                     {Object.entries(item.assignedTherapyBreakdown).map(([k, count]) => {
                                                         const rate = item.therapyFees[k] || 0;
+                                                        const months = item.therapyMonths?.[k];
+                                                        // Monthly therapies: flat fee per month, not per session.
+                                                        const amount = item.therapyAmounts?.[k] ?? count * rate;
                                                         return (
                                                             <span key={k} className="text-[11px] font-bold text-gray-900 dark:text-white whitespace-nowrap">
-                                                                {k}({count}){rate}={(count * rate).toLocaleString()}
+                                                                {months
+                                                                    ? `${k}(${count}) ${rate.toLocaleString()}/month${months > 1 ? ` × ${months}` : ""}=${amount.toLocaleString()}`
+                                                                    : `${k}(${count})${rate}=${amount.toLocaleString()}`}
                                                             </span>
                                                         );
                                                     })}

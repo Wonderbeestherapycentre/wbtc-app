@@ -1177,6 +1177,10 @@ export async function fetchChildrenFeeSummary(startDate?: Date, endDate?: Date, 
         therapyBreakdown: Record<string, number>;
         assignedTherapyBreakdown: Record<string, number>;
         therapyFees: Record<string, number>;
+        /** Amount actually billed per therapy (monthly therapies counted once per month). */
+        therapyAmounts: Record<string, number>;
+        /** Monthly therapies only: number of months billed. */
+        therapyMonths: Record<string, number>;
     }>();
 
     allChildren.forEach(child => {
@@ -1194,7 +1198,9 @@ export async function fetchChildrenFeeSummary(startDate?: Date, endDate?: Date, 
             paidFee: 0,
             therapyBreakdown: {},
             assignedTherapyBreakdown: {},
-            therapyFees: {}
+            therapyFees: {},
+            therapyAmounts: {},
+            therapyMonths: {}
         });
     });
 
@@ -1215,22 +1221,25 @@ export async function fetchChildrenFeeSummary(startDate?: Date, endDate?: Date, 
             const isMonthly = session.therapy.paymentType === "MONTH";
             const monthDedupKey = `${session.childId}|${session.therapyId}|${session.date.getFullYear()}-${session.date.getMonth()}`;
 
-            // Total Assigned Fee includes EVERY session in the period
-            if (isMonthly) {
-                if (!monthlyAssignedCounted.has(monthDedupKey)) {
-                    monthlyAssignedCounted.add(monthDedupKey);
-                    entry.totalAssignedFee += feePerSession;
-                }
-            } else {
-                entry.totalAssignedFee += feePerSession;
-            }
-
             // Therapy short name calculation
             const shortName = session.therapy.name
                 .split(" ")
                 .map(word => word[0])
                 .join("")
                 .toUpperCase();
+
+            // Total Assigned Fee includes EVERY session in the period
+            if (isMonthly) {
+                if (!monthlyAssignedCounted.has(monthDedupKey)) {
+                    monthlyAssignedCounted.add(monthDedupKey);
+                    entry.totalAssignedFee += feePerSession;
+                    entry.therapyAmounts[shortName] = (entry.therapyAmounts[shortName] || 0) + feePerSession;
+                    entry.therapyMonths[shortName] = (entry.therapyMonths[shortName] || 0) + 1;
+                }
+            } else {
+                entry.totalAssignedFee += feePerSession;
+                entry.therapyAmounts[shortName] = (entry.therapyAmounts[shortName] || 0) + feePerSession;
+            }
 
             // All assigned sessions breakdown
             entry.assignedTherapyBreakdown[shortName] = (entry.assignedTherapyBreakdown[shortName] || 0) + 1;
