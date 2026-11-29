@@ -534,6 +534,14 @@ export async function updateSession(id: string, formData: FormData) {
     if (session?.user?.role === "PARENT") return { message: "Unauthorized" };
 
     try {
+        // Completed sessions are final and cannot be edited.
+        const existing = await db.query.sessions.findFirst({
+            where: eq(sessions.id, id),
+            columns: { status: true, date: true, attendance: true },
+        });
+        if (!existing) return { message: "Session not found" };
+        if (existing.status === "COMPLETED") return { message: "Cannot edit a completed session." };
+
         // Parse FormData - now receiving date and time separately
         const dateStr = formData.get("date") as string;
         const timeStr = formData.get("time") as string;
@@ -582,10 +590,19 @@ export async function updateSession(id: string, formData: FormData) {
         if (validated.durationMinutes) updateData.durationMinutes = validated.durationMinutes;
         if (validated.status) updateData.status = validated.status;
 
+        // Moving a session to a new date/time = reschedule: status becomes RESCHEDULED and
+        // attendance marked for the old slot (e.g. ABSENT) no longer applies, so it is cleared.
+        const isRescheduled = !!dateObj && dateObj.getTime() !== new Date(existing.date).getTime();
+        if (isRescheduled) {
+            updateData.status = "RESCHEDULED";
+            if (existing.attendance) updateData.attendance = null;
+        }
+
         await db.update(sessions).set(updateData).where(eq(sessions.id, id));
 
         revalidatePath("/schedule");
-        return { message: "Session updated" };
+        revalidatePath("/attendance");
+        return { message: isRescheduled ? "Session rescheduled and updated" : "Session updated" };
     } catch (error) {
         if (error instanceof ZodError) {
             const fieldErrors = formatZodErrors(error);

@@ -1,4 +1,4 @@
-import { count, eq, inArray, like, type SQL } from "drizzle-orm";
+import { and, count, eq, inArray, like, type SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "./db";
 import {
@@ -79,7 +79,14 @@ export function getTherapyDeleteBlocker(therapyId: string) {
     ]);
 }
 
-export function getSessionsDeleteBlocker(sessionIds: string[]) {
+export async function getSessionsDeleteBlocker(sessionIds: string[]) {
+    // Completed sessions are final (they count toward fees) and cannot be deleted.
+    const completed = await countRows(sessions, and(inArray(sessions.id, sessionIds), eq(sessions.status, "COMPLETED"))!);
+    if (completed > 0) {
+        return sessionIds.length > 1
+            ? `Cannot delete: ${completed} of the selected sessions ${completed > 1 ? "are" : "is"} completed. Unselect ${completed > 1 ? "them" : "it"} first.`
+            : "Cannot delete a completed session.";
+    }
     return blockMessage(sessionIds.length > 1 ? "selection" : "session", [
         { label: "session note(s)", table: sessionNotes, where: inArray(sessionNotes.sessionId, sessionIds) },
     ]);

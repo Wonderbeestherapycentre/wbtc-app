@@ -259,7 +259,8 @@ export async function fetchSessionById(id: string) {
         where: eq(sessions.id, id),
         with: {
             child: true,
-            therapist: true,
+            // Never send password hashes to pages (this reaches the edit form).
+            therapist: { columns: { passwordHash: false } },
             therapy: true
         }
     });

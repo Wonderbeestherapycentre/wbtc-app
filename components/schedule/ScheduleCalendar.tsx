@@ -21,6 +21,7 @@ interface Session {
     date: Date | string;
     durationMinutes: number | null;
     status: "SCHEDULED" | "COMPLETED" | "CANCELLED" | "RESCHEDULED" | null;
+    attendance?: "PRESENT" | "ABSENT" | "EXCUSED" | null;
     child: { id: string; name: string };
     therapist: { id: string; name: string };
     therapy: { id: string; name: string };
@@ -136,10 +137,14 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
     };
 
     // List view From/To dates ("YYYY-MM-DD"; empty = no limit).
-    // Therapists start on today only (their previous fixed behaviour); others see everything.
+    // Default: the current month. Therapists start on today only (their previous fixed behaviour).
     const todayInput = format(new Date(), "yyyy-MM-dd");
-    const [listFrom, setListFrom] = useState(currentUserRole === "THERAPIST" ? todayInput : "");
-    const [listTo, setListTo] = useState(currentUserRole === "THERAPIST" ? todayInput : "");
+    const [listFrom, setListFrom] = useState(
+        currentUserRole === "THERAPIST" ? todayInput : format(startOfMonth(new Date()), "yyyy-MM-dd")
+    );
+    const [listTo, setListTo] = useState(
+        currentUserRole === "THERAPIST" ? todayInput : format(endOfMonth(new Date()), "yyyy-MM-dd")
+    );
     const inListRange = (date: Date) =>
         (!listFrom || date >= startOfDay(parseInputDate(listFrom))) &&
         (!listTo || date <= endOfDay(parseInputDate(listTo)));
@@ -228,6 +233,10 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
 
     const handleEditSession = (session: Session) => {
         if (currentUserRole === "PARENT") return;
+        if (session.status === "COMPLETED") {
+            toast.info("Completed sessions can't be edited.");
+            return;
+        }
         router.push(`/schedule/session/${session.id}`);
     };
 
@@ -327,7 +336,10 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
     const safeTablePage = Math.min(tablePage, tableTotalPages);
     const tablePageStart = (safeTablePage - 1) * TABLE_PAGE_SIZE;
     const pagedTableItems = tableItems.slice(tablePageStart, tablePageStart + TABLE_PAGE_SIZE);
-    const pagedSessionIds = pagedTableItems.filter(i => i.type === 'session').map(i => i.data.id as string);
+    // Selectable (bulk delete) = sessions on this page that are not completed.
+    const pagedSessionIds = pagedTableItems
+        .filter(i => i.type === 'session' && i.data.status !== "COMPLETED")
+        .map(i => i.data.id as string);
 
     // Back to page 1 when the filters or view change (not after an edit/delete refresh,
     // so the user stays on the page they were working on; safeTablePage clamps it).
@@ -578,11 +590,12 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                                 return (
                                                     <tr
                                                         key={session.id}
-                                                        onClick={() => currentUserRole == "ADMIN" && handleEditSession(session)}
-                                                        className={`group transition-all hover:bg-blue-50/30 dark:hover:bg-blue-900/10 ${currentUserRole !== "PARENT" ? "cursor-pointer" : ""} ${selectedIds.has(session.id) ? "bg-blue-50/50 dark:bg-blue-900/20" : ""}`}
+                                                        onClick={() => currentUserRole == "ADMIN" && session.status !== "COMPLETED" && handleEditSession(session)}
+                                                        className={`group transition-all hover:bg-blue-50/30 dark:hover:bg-blue-900/10 ${currentUserRole === "ADMIN" && session.status !== "COMPLETED" ? "cursor-pointer" : ""} ${selectedIds.has(session.id) ? "bg-blue-50/50 dark:bg-blue-900/20" : ""}`}
                                                     >
                                                         {currentUserRole === "ADMIN" && (
                                                             <td className="py-4 px-3 w-px whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                                                {session.status !== "COMPLETED" && (
                                                                 <input
                                                                     type="checkbox"
                                                                     aria-label={`Select session for ${session.child.name}`}
@@ -590,6 +603,7 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                                                     checked={selectedIds.has(session.id)}
                                                                     onChange={() => toggleSelected(session.id)}
                                                                 />
+                                                                )}
                                                             </td>
                                                         )}
                                                         <td className="py-4 px-3 w-px whitespace-nowrap text-sm text-gray-500">{index + 1}</td>
@@ -629,12 +643,23 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                                             </td>
                                                         )}
                                                         <td className="py-4 px-6 text-center">
-                                                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide border ${getStatusColor(session.status)}`}>
-                                                                {session.status || "SCHEDULED"}
-                                                            </span>
+                                                            <div className="inline-flex flex-col items-center gap-1">
+                                                                {session.attendance === "ABSENT" ? (
+                                                                    // Absent = the session did not happen → show as uncompleted (red).
+                                                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide border bg-red-500/10 text-red-700 border-red-200 dark:bg-red-500/20 dark:text-red-400 dark:border-red-900/50">
+                                                                        UNCOMPLETED
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide border ${getStatusColor(session.status)}`}>
+                                                                        {session.status || "SCHEDULED"}
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         </td>
                                                         {currentUserRole == "ADMIN" && (
                                                             <td className="py-4 px-6 text-right">
+                                                                {/* Completed sessions are final: no edit/delete. */}
+                                                                {session.status !== "COMPLETED" && (
                                                                 <div className="flex items-center justify-end gap-2">
                                                                     <button
                                                                         onClick={(e) => {
@@ -656,6 +681,7 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                                                         <Trash2 className="w-4 h-4" />
                                                                     </button>
                                                                 </div>
+                                                                )}
                                                             </td>
                                                         )}
                                                     </tr>
