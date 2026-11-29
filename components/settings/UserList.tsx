@@ -1,12 +1,15 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useTransition } from "react";
 import { Edit2, Trash2, Plus, Eye, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { deleteUser } from "@/lib/actions";
+import { toast } from "sonner";
 import { intervalToDuration } from "date-fns";
 import ConfirmModal from "@/components/ConfirmModal";
 import ChangePasswordModal from "@/components/settings/ChangePasswordModal";
+import { specializationNames } from "@/lib/specialization";
 
 interface User {
     id: string;
@@ -61,9 +64,11 @@ export default function UserList({ users, currentUserRole, currentUserId, allChi
         if (!userToDelete) return;
 
         startTransition(async () => {
-            await deleteUser(userToDelete);
+            const result = await deleteUser(userToDelete);
             setDeleteConfirmOpen(false);
             setUserToDelete(null);
+            if (result.message === "User deleted") toast.success(result.message);
+            else toast.error(result.message);
         });
     };
 
@@ -82,7 +87,7 @@ export default function UserList({ users, currentUserRole, currentUserId, allChi
         <>
             <div className="p-2 flex flex-row sm:flex-row justify-between items-start sm:items-center gap-4  dark:bg-neutral-900">
                 <h2 className="text-md md:text-xl font-bold text-gray-900 dark:text-white">Users</h2>
-                <select
+                <Select
                     value={selectedRole}
                     onChange={(e) => setSelectedRole(e.target.value as any)}
                     className="px-3 py-1.5 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer"
@@ -92,7 +97,7 @@ export default function UserList({ users, currentUserRole, currentUserId, allChi
                     <option value="THERAPIST">Therapists</option>
                     <option value="PARENT">Parents</option>
                     <option value="ATTENDER">Attenders</option>
-                </select>
+                </Select>
                 {currentUserRole === "ADMIN" && (
                     <Link
                         href="/users/new"
@@ -156,7 +161,7 @@ export default function UserList({ users, currentUserRole, currentUserId, allChi
                                                     <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">
                                                         {[
                                                             user.qualification,
-                                                            user.specialization ? (therapies.find(t => t.id === user.specialization)?.name || user.specialization) : null
+                                                            specializationNames(user.specialization, therapies) || null
                                                         ].filter(Boolean).join(' • ')}
                                                     </p>
                                                 )}

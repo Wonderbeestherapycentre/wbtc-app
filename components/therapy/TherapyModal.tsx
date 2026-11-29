@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useTransition, useEffect } from "react";
 import { createTherapy, updateTherapy } from "@/lib/actions";
@@ -153,14 +154,14 @@ export default function TherapyModal({ isOpen, onClose, therapy }: TherapyModalP
                             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                                 Payment Type
                             </label>
-                            <select
+                            <Select
                                 value={paymentType}
                                 onChange={(e) => setPaymentType(e.target.value as "SESSION" | "MONTH")}
                                 className="w-full px-4 py-2 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all appearance-none"
                             >
                                 <option value="SESSION">Session</option>
                                 <option value="MONTH">Monthly</option>
-                            </select>
+                            </Select>
                         </div>
 
                         <div className={paymentType === "SESSION" ? "grid grid-cols-2 gap-4" : ""}>
@@ -202,14 +203,14 @@ export default function TherapyModal({ isOpen, onClose, therapy }: TherapyModalP
                                 Status
                             </label>
                             <div className="relative">
-                                <select
+                                <Select
                                     value={status}
                                     onChange={(e) => setStatus(e.target.value as "ACTIVE" | "INACTIVE")}
                                     className="w-full px-4 py-2 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all appearance-none"
                                 >
                                     <option value="ACTIVE">Active</option>
                                     <option value="INACTIVE">Inactive</option>
-                                </select>
+                                </Select>
                             </div>
                         </div>
 

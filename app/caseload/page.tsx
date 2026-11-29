@@ -1,14 +1,16 @@
 import React from "react";
 import AppLayout from "@/components/AppLayout";
-import { fetchChildren, fetchCaseload } from "@/lib/data";
+import { fetchChildren, fetchCaseload, fetchTherapies } from "@/lib/data";
 import { auth } from "@/auth";
 import { Users, Baby } from "lucide-react";
+import { specializationNames } from "@/lib/specialization";
 
 export default async function CaseloadPage() {
     const session = await auth();
-    const [children, caseload] = await Promise.all([
+    const [children, caseload, therapies] = await Promise.all([
         fetchChildren(true),
-        fetchCaseload()
+        fetchCaseload(),
+        fetchTherapies(true)
     ]);
 
     return (
@@ -28,7 +30,7 @@ export default async function CaseloadPage() {
                                 </div>
                                 <div>
                                     <h3 className="font-semibold text-gray-900 dark:text-white">{item.therapist.name}</h3>
-                                    <p className="text-xs text-gray-500">{item.therapist.specialization || "Therapist"}</p>
+                                    <p className="text-xs text-gray-500">{specializationNames(item.therapist.specialization, therapies) || "Therapist"}</p>
                                 </div>
                             </div>
 

@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -135,7 +136,7 @@ export default function GoalForm({
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Child</label>
-                        <select
+                        <Select
                             required
                             value={selectedChildId}
                             onChange={(e) => {
@@ -151,11 +152,11 @@ export default function GoalForm({
                                     {c.name} {c.caseNumber ? `(${c.caseNumber})` : ""}
                                 </option>
                             ))}
-                        </select>
+                        </Select>
                     </div>
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Therapy</label>
-                        <select
+                        <Select
                             required
                             value={selectedTherapyId}
                             onChange={(e) => setSelectedTherapyId(e.target.value)}
@@ -166,7 +167,7 @@ export default function GoalForm({
                             {availableTherapies.map((t) => (
                                 <option key={t.id} value={t.id}>{t.name}</option>
                             ))}
-                        </select>
+                        </Select>
                     </div>
 
                 <div className="grid grid-cols-2 gap-4 md:col-span-2">
@@ -237,7 +238,7 @@ export default function GoalForm({
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
-                        <select
+                        <Select
                             value={status}
                             onChange={(e) => setStatus(e.target.value)}
                             className="w-full px-4 py-2 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all"
@@ -245,7 +246,7 @@ export default function GoalForm({
                             <option value="EMERGING">Emerging</option>
                             <option value="PARTIALLY_ACHIEVED">Partially achieved</option>
                             <option value="ACHIEVED">Achieved</option>
-                        </select>
+                        </Select>
                     </div>
                 </div>
 

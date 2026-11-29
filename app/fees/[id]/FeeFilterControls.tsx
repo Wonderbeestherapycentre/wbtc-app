@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
@@ -64,7 +65,7 @@ export default function FeeFilterControls({
             </div>
             <div className="space-y-1">
                 <label className="text-xs font-semibold text-gray-500 uppercase">Therapy</label>
-                <select
+                <Select
                     value={therapyId}
                     onChange={(e) => setTherapyId(e.target.value)}
                     className="block w-full px-3 py-2 text-sm bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
@@ -73,7 +74,7 @@ export default function FeeFilterControls({
                     {therapies.map((t) => (
                         <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
-                </select>
+                </Select>
             </div>
             {/* <button
                 onClick={clearFilters}

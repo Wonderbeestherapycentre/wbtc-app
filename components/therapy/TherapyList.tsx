@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Edit2, Trash2, Plus, Clock, IndianRupee } from "lucide-react";
 import { deleteTherapy } from "@/lib/actions";
+import { toast } from "sonner";
 import TherapyModal from "./TherapyModal";
 import ConfirmModal from "@/components/ConfirmModal";
 
@@ -39,9 +40,11 @@ export default function TherapyList({ therapies, currentUserRole }: TherapyListP
         if (!therapyToDelete) return;
 
         startTransition(async () => {
-            await deleteTherapy(therapyToDelete);
+            const result = await deleteTherapy(therapyToDelete);
             setDeleteConfirmOpen(false);
             setTherapyToDelete(null);
+            if (result.message === "Therapy service deleted") toast.success(result.message);
+            else toast.error(result.message);
         });
     };
 

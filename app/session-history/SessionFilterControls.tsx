@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
@@ -105,40 +106,40 @@ export default function SessionFilterControls({
                 </div>
                 <div className="space-y-1">
                     <label className="text-xs font-medium text-gray-500">Child</label>
-                    <select
+                    <Select
                         value={filters.childId || "ALL"}
                         onChange={(e) => handleChange("childId", e.target.value)}
                         className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-neutral-800 dark:border-neutral-700"
                     >
                         <option value="ALL">All Children</option>
                         {childrenList.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
+                    </Select>
                 </div>
                 <div className="space-y-1">
                     <label className="text-xs font-medium text-gray-500">Therapy</label>
-                    <select
+                    <Select
                         value={filters.therapyId || "ALL"}
                         onChange={(e) => handleChange("therapyId", e.target.value)}
                         className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-neutral-800 dark:border-neutral-700"
                     >
                         <option value="ALL">All Therapies</option>
                         {therapies.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
+                    </Select>
                 </div>
                 <div className="space-y-1">
                     <label className="text-xs font-medium text-gray-500">Therapist</label>
-                    <select
+                    <Select
                         value={filters.therapistId || "ALL"}
                         onChange={(e) => handleChange("therapistId", e.target.value)}
                         className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-neutral-800 dark:border-neutral-700"
                     >
                         <option value="ALL">All Therapists</option>
                         {therapists.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
+                    </Select>
                 </div>
                 <div className="space-y-1">
                     <label className="text-xs font-medium text-gray-500">Status</label>
-                    <select
+                    <Select
                         value={filters.status || "ALL"}
                         onChange={(e) => handleChange("status", e.target.value)}
                         className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-neutral-800 dark:border-neutral-700"
@@ -147,11 +148,11 @@ export default function SessionFilterControls({
                         <option value="SCHEDULED">Scheduled</option>
                         <option value="COMPLETED">Completed</option>
                         <option value="CANCELLED">Cancelled</option>
-                    </select>
+                    </Select>
                 </div>
                 <div className="space-y-1">
                     <label className="text-xs font-medium text-gray-500">Attendance</label>
-                    <select
+                    <Select
                         value={filters.attendance || "ALL"}
                         onChange={(e) => handleChange("attendance", e.target.value)}
                         className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-neutral-800 dark:border-neutral-700"
@@ -160,7 +161,7 @@ export default function SessionFilterControls({
                         <option value="PRESENT">Present</option>
                         <option value="ABSENT">Absent</option>
                         <option value="EXCUSED">Excused</option>
-                    </select>
+                    </Select>
                 </div>
             </div>
         </div>

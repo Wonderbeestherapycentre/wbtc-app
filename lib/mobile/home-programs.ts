@@ -6,6 +6,7 @@ import type { MobileUser } from "./auth";
 import { childScope } from "./data";
 import { getTherapistChildOptions } from "./goals";
 import { HttpError, isUuid } from "./http";
+import { getHomeProgramDeleteBlocker } from "@/lib/delete-guards";
 
 /**
  * Therapist home-program management for the mobile app — same rules as the
@@ -139,6 +140,8 @@ export async function updateHomeProgramForTherapist(user: MobileUser, id: string
 export async function deleteHomeProgramForTherapist(user: MobileUser, id: string) {
     const program = await ownProgram(user, id);
     if (!program) return null;
+    const blocker = await getHomeProgramDeleteBlocker(id);
+    if (blocker) throw new HttpError(409, blocker);
     await db.delete(homePrograms).where(eq(homePrograms.id, id));
     revalidatePath("/home-programs");
     revalidatePath(`/childrens/${program.childId}`);

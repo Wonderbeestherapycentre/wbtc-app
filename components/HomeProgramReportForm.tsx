@@ -1,7 +1,8 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import React, { useState, useTransition } from "react";
-import { CheckSquare, ChevronDown, Save, Loader2, Sparkles, CheckCircle2 } from "lucide-react";
+import { CheckSquare, Save, Loader2, Sparkles, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { submitHomeProgramReport } from "@/lib/actions";
 import { toast } from "sonner";
@@ -263,12 +264,11 @@ export default function HomeProgramReportForm({
 
                             {isSelected && (
                                 <div className="md:w-72 relative animate-in zoom-in-95 duration-200">
-                                    <select
-                                        data-custom-chevron
+                                    <Select
                                         value={selectedTasks[task.id].supportLevelId}
                                         onChange={(e) => updateSupportLevel(task.id, parseInt(e.target.value))}
                                         className={cn(
-                                            "w-full h-12 pl-4 pr-10 bg-white dark:bg-neutral-800 border-2 rounded-2xl text-sm font-bold appearance-none focus:outline-none transition-all cursor-pointer shadow-sm",
+                                            "w-full h-12 pl-4 pr-4 bg-white dark:bg-neutral-800 border-2 rounded-2xl text-sm font-bold appearance-none focus:outline-none transition-all cursor-pointer shadow-sm",
                                             selectedTasks[task.id].supportLevelId === 0
                                                 ? "border-amber-200 dark:border-amber-900/40 text-gray-400"
                                                 : "border-blue-200 dark:border-blue-900/40 text-gray-900 dark:text-white focus:border-blue-500"
@@ -280,11 +280,7 @@ export default function HomeProgramReportForm({
                                                 {level.name}
                                             </option>
                                         ))}
-                                    </select>
-                                    <ChevronDown className={cn(
-                                        "absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none transition-colors",
-                                        selectedTasks[task.id].supportLevelId === 0 ? "text-amber-500" : "text-blue-500"
-                                    )} />
+                                    </Select>
                                 </div>
                             )}
                         </div>

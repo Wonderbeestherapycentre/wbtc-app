@@ -1,10 +1,12 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState } from "react";
 import { format, startOfWeek, addDays, isSameDay, addWeeks, subWeeks } from "date-fns";
 import { ChevronLeft, ChevronRight, Calendar, Filter, Trash2 } from "lucide-react";
 import dynamic from 'next/dynamic';
 import { deleteSession } from "@/lib/actions";
+import { toast } from "sonner";
 import ConfirmModal from "@/components/ConfirmModal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -144,8 +146,10 @@ export default function WeeklyTimetable({ sessions, therapists, currentUserRole,
 
         setIsDeleting(true);
         try {
-            await deleteSession(sessionToDelete);
+            const result = await deleteSession(sessionToDelete);
             setSessionToDelete(null); // Close modal
+            if (result.message === "Session deleted") toast.success(result.message);
+            else toast.error(result.message);
             router.refresh(); // Refresh to update UI
         } catch (error) {
             console.error("Failed to delete", error);
@@ -197,7 +201,7 @@ export default function WeeklyTimetable({ sessions, therapists, currentUserRole,
 
                         <div className="flex items-center gap-2 bg-gray-50 dark:bg-neutral-800/50 px-3 py-2 rounded-xl border border-gray-100 dark:border-neutral-700">
                             <Filter className="w-3.5 h-3.5 text-gray-400" />
-                            <select
+                            <Select
                                 value={selectedTherapistId}
                                 onChange={(e) => setSelectedTherapistId(e.target.value)}
                                 className="bg-transparent border-none text-xs font-bold focus:ring-0 p-0 text-gray-700 dark:text-gray-300"
@@ -206,7 +210,7 @@ export default function WeeklyTimetable({ sessions, therapists, currentUserRole,
                                 {therapists.map(t => (
                                     <option key={t.id} value={t.id}>{t.name}</option>
                                 ))}
-                            </select>
+                            </Select>
                         </div>
                     </div>
                 )}

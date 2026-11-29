@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useTransition, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -7,6 +8,7 @@ import { createChild, updateChild } from "@/lib/actions";
 import { toast } from "sonner";
 import { Save, AlertCircle, User, Stethoscope, Activity, Check, ArrowLeft } from "lucide-react";
 import { intervalToDuration } from "date-fns";
+import { hasSpecialization } from "@/lib/specialization";
 
 interface ChildFormProps {
     child?: {
@@ -35,22 +37,7 @@ export default function ChildForm({ child, parents = [], therapists = [], therap
 
     // Helper function to get therapists that specialize in a specific therapy
     const getTherapistsForTherapy = (therapyId: string) => {
-        return therapists.filter(therapist => {
-            if (!therapist.specialization) return false;
-
-            // Try to parse as JSON array (old format)
-            try {
-                const parsed = JSON.parse(therapist.specialization);
-                if (Array.isArray(parsed)) {
-                    return parsed.includes(therapyId);
-                }
-            } catch (e) {
-                // Not JSON, treat as single ID
-            }
-
-            // Direct match (new format)
-            return therapist.specialization === therapyId;
-        });
+        return therapists.filter(therapist => hasSpecialization(therapist.specialization, therapyId));
     };
 
     const [isPending, startTransition] = useTransition();
@@ -267,7 +254,7 @@ export default function ChildForm({ child, parents = [], therapists = [], therap
                                 </div>
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Gender</label>
-                                    <select
+                                    <Select
                                         value={gender}
                                         onChange={(e) => setGender(e.target.value)}
                                         className={`w-full px-4 py-2 bg-gray-50 dark:bg-neutral-800 border ${errors.gender ? 'border-red-500' : 'border-gray-200 dark:border-neutral-700'} rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all appearance-none`}
@@ -275,7 +262,7 @@ export default function ChildForm({ child, parents = [], therapists = [], therap
                                         <option value="">Select Gender</option>
                                         <option value="Boy">Boy</option>
                                         <option value="Girl">Girl</option>
-                                    </select>
+                                    </Select>
                                     {errors.gender && <p className="text-xs text-red-500 mt-1">{errors.gender[0]}</p>}
                                 </div>
                             </div>
@@ -327,7 +314,7 @@ export default function ChildForm({ child, parents = [], therapists = [], therap
                                                     <div className="pl-4 pr-1 space-y-2 animate-in slide-in-from-top-1 duration-200">
                                                         <div className="flex items-center gap-2">
                                                             <div className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-                                                            <select
+                                                            <Select
                                                                 value={assignedTherapies[t.id] || ""}
                                                                 onChange={(e) => updateTherapistForTherapy(t.id, e.target.value)}
                                                                 className="flex-1 px-3 py-1.5 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all appearance-none"
@@ -336,7 +323,7 @@ export default function ChildForm({ child, parents = [], therapists = [], therap
                                                                 {getTherapistsForTherapy(t.id).map(ther => (
                                                                     <option key={ther.id} value={ther.id}>{ther.name}</option>
                                                                 ))}
-                                                            </select>
+                                                            </Select>
                                                         </div>
                                                         <div className="flex items-center gap-2">
                                                             <div className="w-1.5 h-1.5 rounded-full bg-green-400" />
@@ -378,14 +365,14 @@ export default function ChildForm({ child, parents = [], therapists = [], therap
                                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                                     Status
                                 </label>
-                                <select
+                                <Select
                                     value={status}
                                     onChange={(e) => setStatus(e.target.value as "ACTIVE" | "INACTIVE")}
                                     className="w-full px-4 py-2 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all appearance-none"
                                 >
                                     <option value="ACTIVE">Active</option>
                                     <option value="INACTIVE">Inactive</option>
-                                </select>
+                                </Select>
                                 <p className="text-xs text-gray-500 mt-1">
                                     <AlertCircle className="w-3 h-3 inline mr-1" />
                                     Inactive children won't appear in other lists.

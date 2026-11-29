@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { specializationNames } from "@/lib/specialization";
 
 export default async function ProfilePage() {
     const session = await auth();
@@ -99,7 +100,7 @@ export default async function ProfilePage() {
                                         {user.specialization && (
                                             <p className="text-gray-900 dark:text-white font-medium">
                                                 <span className="text-gray-500">Specialization:</span> {
-                                                    therapies.find((t: any) => t.id === user.specialization)?.name || user.specialization
+                                                    specializationNames(user.specialization, therapies)
                                                 }
                                             </p>
                                         )}

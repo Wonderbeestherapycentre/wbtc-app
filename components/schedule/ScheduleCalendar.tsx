@@ -10,6 +10,7 @@ import {
 } from "date-fns";
 import { ChevronLeft, ChevronRight, Plus, MapPin, User, Baby, Clock, Filter, Calendar as CalendarIcon, LayoutList, CalendarDays, Table as TableIcon, Trash2 } from "lucide-react";
 import { deleteSession, deleteSessions } from "@/lib/actions";
+import { toast } from "sonner";
 import ConfirmModal from "@/components/ConfirmModal";
 import SearchableDropdown from "../ui/SearchableDropdown";
 import { convertUTCToIST } from "@/lib/utils/timezone";
@@ -199,8 +200,10 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
 
         setIsDeleting(true);
         try {
-            await deleteSession(sessionToDelete);
+            const result = await deleteSession(sessionToDelete);
             setSessionToDelete(null);
+            if (result.message === "Session deleted") toast.success(result.message);
+            else toast.error(result.message);
             router.refresh();
         } catch (error) {
             console.error("Failed to delete", error);
@@ -234,9 +237,15 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
 
         setIsBulkDeleting(true);
         try {
-            await deleteSessions(Array.from(selectedIds));
-            clearSelection();
+            const result = await deleteSessions(Array.from(selectedIds));
             setIsBulkConfirmOpen(false);
+            if (result.message.endsWith("deleted")) {
+                clearSelection();
+                toast.success(result.message);
+            } else {
+                // Keep the selection so the user can unselect the sessions that have notes
+                toast.error(result.message);
+            }
             router.refresh();
         } catch (error) {
             console.error("Failed to delete sessions", error);

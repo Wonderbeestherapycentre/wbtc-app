@@ -52,12 +52,21 @@ export const MonthlyScheduleSchema = z.object({
         (val) => !isNaN(new Date(val).getTime()),
         "Invalid date format"
     ),
-    weeks: z.number().int().min(1, "Must schedule for at least 1 week").max(52, "Cannot schedule for more than 52 weeks"),
+    endDate: z.string().min(1, "End date is required").refine(
+        (val) => !isNaN(new Date(val).getTime()),
+        "Invalid date format"
+    ),
     selectedDays: z.array(z.number().int().min(0).max(6)).min(1, "At least one day must be selected"),
     durationMinutes: z.number().int().positive().refine(
         (val) => [30, 45, 60, 90].includes(val),
         "Duration must be 30, 45, 60, or 90 minutes"
     ),
+}).refine((d) => d.endDate >= d.startDate, {
+    message: "End date must be on or after start date",
+    path: ["endDate"],
+}).refine((d) => d.endDate.slice(0, 7) === d.startDate.slice(0, 7), {
+    message: "End date must be in the same month as start date",
+    path: ["endDate"],
 });
 
 export type SessionFormValues = z.infer<typeof SessionSchema>;

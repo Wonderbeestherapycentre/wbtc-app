@@ -136,3 +136,128 @@ export async function getParentFees(user: MobileUser, month = todayIST().slice(0
         children: report,
     };
 }
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Parent outstanding balance across every month up to the current one.
+ * Fees per month use the same rules as getParentFees. Payments form one pool
+ * per child that settles the oldest months first (an extra payment in one month
+ * reduces the dues of earlier/later months), so the total is
+ * "everything billed − everything paid".
+ *   - previousDue = what is still unpaid from months before the current month
+ *   - currentDue  = what is still unpaid from the current month
+ *   - credit      = money paid beyond everything billed so far
+ */
+export async function getParentOutstanding(user: MobileUser) {
+    const currentMonth = todayIST().slice(0, 7);
+    const { to } = monthRange(currentMonth);
+
+    const kids = await db.query.children.findMany({
+        where: and(eq(children.parentId, user.id), eq(children.status, "ACTIVE")),
+        orderBy: [asc(children.name)],
+        columns: { id: true, name: true, caseNumber: true },
+    });
+    const empty = { currentMonth, previousDue: 0, currentDue: 0, totalOutstanding: 0, credit: 0, pendingMonths: 0 };
+    const kidIds = kids.map((k) => k.id);
+    if (kidIds.length === 0) return { ...empty, children: [] };
+
+    const [sessionRows, paymentRows, customFees] = await Promise.all([
+        db.query.sessions.findMany({
+            where: and(inArray(sessions.childId, kidIds), lte(sessions.date, wallDayEnd(to))),
+            columns: { id: true, childId: true, therapyId: true, date: true, attendance: true },
+            with: { therapy: { columns: { chargePerSession: true, paymentType: true } } },
+        }),
+        db.query.payments.findMany({
+            where: and(inArray(payments.childId, kidIds), lte(payments.date, to)),
+            columns: { childId: true, date: true, amount: true },
+        }),
+        db.query.childTherapies.findMany({ where: inArray(childTherapies.childId, kidIds) }),
+    ]);
+
+    const report = kids.map((kid) => {
+        type MonthRow = {
+            month: string;
+            billed: number;
+            paid: number;
+            due: number;
+            sessions: number;
+            present: number;
+            absent: number;
+        };
+        const months = new Map<string, MonthRow>();
+        const row = (month: string) => {
+            let r = months.get(month);
+            if (!r) {
+                r = { month, billed: 0, paid: 0, due: 0, sessions: 0, present: 0, absent: 0 };
+                months.set(month, r);
+            }
+            return r;
+        };
+
+        const billedKeys = new Set<string>();
+        for (const s of sessionRows) {
+            if (s.childId !== kid.id) continue;
+            const month = s.date.toISOString().slice(0, 7);
+            const r = row(month);
+            r.sessions++;
+            if (s.attendance === "PRESENT") r.present++;
+            else if (s.attendance === "ABSENT") r.absent++;
+
+            const custom = customFees.find((c) => c.childId === kid.id && c.therapyId === s.therapyId);
+            const perSession = Number(custom?.feePerSession ?? s.therapy.chargePerSession ?? 0);
+            const key = `${s.therapyId}|${month}`;
+            if (s.therapy.paymentType !== "MONTH" || !billedKeys.has(key)) {
+                billedKeys.add(key);
+                r.billed += perSession;
+            }
+        }
+
+        let pool = 0;
+        for (const p of paymentRows) {
+            if (p.childId !== kid.id) continue;
+            const amount = Number(p.amount);
+            row(String(p.date).slice(0, 7)).paid += amount;
+            pool += amount;
+        }
+
+        // Settle the oldest months first.
+        const ordered = [...months.values()].sort((a, b) => a.month.localeCompare(b.month));
+        for (const r of ordered) {
+            const applied = Math.min(Math.max(pool, 0), r.billed);
+            pool -= applied;
+            r.billed = round2(r.billed);
+            r.paid = round2(r.paid);
+            r.due = round2(r.billed - applied);
+        }
+
+        const previous = ordered.filter((r) => r.month < currentMonth);
+        const current = ordered.find((r) => r.month === currentMonth);
+        const previousDue = round2(previous.reduce((s, r) => s + r.due, 0));
+        const currentDue = current?.due ?? 0;
+        const pending = previous.filter((r) => r.due > 0);
+
+        return {
+            child: kid,
+            previousDue,
+            currentDue,
+            totalOutstanding: round2(previousDue + currentDue),
+            credit: round2(Math.max(pool, 0)),
+            pendingMonths: pending.length,
+            oldestPendingMonth: pending[0]?.month ?? null,
+            // Newest first, for the list.
+            months: previous.reverse(),
+        };
+    });
+
+    const sum = (pick: (r: (typeof report)[number]) => number) => round2(report.reduce((s, r) => s + pick(r), 0));
+    return {
+        ...empty,
+        previousDue: sum((r) => r.previousDue),
+        currentDue: sum((r) => r.currentDue),
+        totalOutstanding: sum((r) => r.totalOutstanding),
+        credit: sum((r) => r.credit),
+        pendingMonths: new Set(report.flatMap((r) => r.months.filter((m) => m.due > 0).map((m) => m.month))).size,
+        children: report,
+    };
+}

@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { addExpense, updateExpense } from "@/lib/actions";
 import { Loader2, X } from "lucide-react";
@@ -61,7 +62,7 @@ export default function ExpenseForm({ expense, onClose, onSuccess }: ExpenseForm
 
                 <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
-                    <select
+                    <Select
                         name="category"
                         defaultValue={expense?.category || ""}
                         className="w-full border rounded-lg px-3 py-2 bg-gray-50 dark:bg-neutral-800"
@@ -75,7 +76,7 @@ export default function ExpenseForm({ expense, onClose, onSuccess }: ExpenseForm
                         <option value="Clean. Sup.">Clean. Sup.</option>
                         <option value="Celebr. Exp.">Celebr. Exp.</option>
                         <option value="Others">Others</option>
-                    </select>
+                    </Select>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">

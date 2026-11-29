@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useRouter } from "next/navigation";
 
@@ -228,7 +229,7 @@ export default function SessionNotesClient({
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4 text-sm text-gray-600 dark:text-gray-400">
                     <div className="flex items-center gap-2">
                         <span>Rows per page</span>
-                        <select
+                        <Select
                             value={pageSize}
                             onChange={(e) => setPageSize(Number(e.target.value))}
                             className="px-2 py-1 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -236,7 +237,7 @@ export default function SessionNotesClient({
                             {[10, 20, 50].map((size) => (
                                 <option key={size} value={size}>{size}</option>
                             ))}
-                        </select>
+                        </Select>
                     </div>
 
                     <div className="flex items-center gap-3">

@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -114,7 +115,7 @@ export default function HomeProgramForm({
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Child</label>
-                        <select
+                        <Select
                             required
                             value={selectedChildId}
                             onChange={(e) => {
@@ -130,11 +131,11 @@ export default function HomeProgramForm({
                                     {c.name} {c.caseNumber ? `(${c.caseNumber})` : ""}
                                 </option>
                             ))}
-                        </select>
+                        </Select>
                     </div>
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Therapy</label>
-                        <select
+                        <Select
                             required
                             value={selectedTherapyId}
                             onChange={(e) => setSelectedTherapyId(e.target.value)}
@@ -145,7 +146,7 @@ export default function HomeProgramForm({
                             {availableTherapies.map((t) => (
                                 <option key={t.id} value={t.id}>{t.name}</option>
                             ))}
-                        </select>
+                        </Select>
                     </div>
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Activity Name</label>
@@ -160,7 +161,7 @@ export default function HomeProgramForm({
                     </div>
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Status</label>
-                        <select
+                        <Select
                             required
                             value={status}
                             onChange={(e) => setStatus(e.target.value)}
@@ -169,7 +170,7 @@ export default function HomeProgramForm({
                             <option value="ACTIVE">Active</option>
                             <option value="INACTIVE">Inactive</option>
                             <option value="COMPLETED">Completed</option>
-                        </select>
+                        </Select>
                     </div>
                 </div>
 

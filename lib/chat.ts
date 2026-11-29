@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import { chatConversations, chatMessages, children, childTherapies, therapies, users } from "@/lib/db/schema";
 import { HttpError } from "@/lib/mobile/http";
+import { specializationNames } from "@/lib/specialization";
 
 /**
  * One-to-one chat shared by the website (/messages, /api/chat/*) and the
@@ -121,13 +122,14 @@ export async function listContacts(me: ChatUser): Promise<ChatContact[]> {
             ...[...byId].map(([id, kids]) => ({ id, name: uniqueJoin(kids), role: "PARENT" as const, detail: null })),
         ];
     } else if (me.role === "ADMIN") {
-        const [people, kids] = await Promise.all([
+        const [people, kids, therapyRows] = await Promise.all([
             db.select({ id: users.id, name: users.name, role: users.role, specialization: users.specialization })
                 .from(users)
                 .where(and(inArray(users.role, ["PARENT", "THERAPIST"]), eq(users.status, "ACTIVE"))),
             db.select({ parentId: children.parentId, name: children.name })
                 .from(children)
                 .where(and(isNotNull(children.parentId), eq(children.status, "ACTIVE"))),
+            db.select({ id: therapies.id, name: therapies.name }).from(therapies),
         ]);
         const kidsByParent = new Map<string, string[]>();
         for (const k of kids) {
@@ -137,7 +139,7 @@ export async function listContacts(me: ChatUser): Promise<ChatContact[]> {
             id: p.id,
             name: p.role === "PARENT" && kidsByParent.has(p.id) ? uniqueJoin(kidsByParent.get(p.id)!) : p.name,
             role: p.role as ChatRole,
-            detail: p.role === "PARENT" ? null : (p.specialization || null),
+            detail: p.role === "PARENT" ? null : (specializationNames(p.specialization, therapyRows) || null),
         }));
     }
 

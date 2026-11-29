@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 export default function MonthFilter({ selectedMonth, monthOptions }: {
     selectedMonth: string;
@@ -12,7 +13,7 @@ export default function MonthFilter({ selectedMonth, monthOptions }: {
     };
 
     return (
-        <select
+        <Select
             name="month"
             defaultValue={selectedMonth}
             className="w-full border rounded-md px-3 py-2 text-sm bg-gray-50 dark:bg-neutral-800"
@@ -21,6 +22,6 @@ export default function MonthFilter({ selectedMonth, monthOptions }: {
             {monthOptions.map(opt => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
-        </select>
+        </Select>
     );
 }

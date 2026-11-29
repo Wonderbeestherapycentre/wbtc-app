@@ -9,6 +9,10 @@ import crypto from "crypto";
 import { signIn, signOut } from "@/auth";
 import { AuthError } from "next-auth";
 import { db } from "./db";
+import {
+    getUserDeleteBlocker, getTherapyDeleteBlocker, getSessionsDeleteBlocker,
+    getChildDeleteBlocker, getGoalDeleteBlocker, getHomeProgramDeleteBlocker,
+} from "./delete-guards";
 import { users, children, therapies, sessions, childTherapies, goals, sessionNotes, homePrograms, homeProgramTasks, homeProgramSubmissions, homeProgramSubmissionTasks, staffAttendance, expenses, payments, holidays, notifications, notificationRecipients, passwordResetTokens } from "./db/schema"; // Added reporting tables
 
 import bcrypt from "bcryptjs";
@@ -16,6 +20,7 @@ import { eq, desc, asc, and, isNotNull, isNull, like, inArray, gte, lte, or, sql
 import { addDays, isSameDay, setHours, setMinutes, getDay, startOfToday } from "date-fns";
 import { auth } from "@/auth";
 import { CreateUserSchema, UpdateUserSchema } from "./validations/user";
+import { parseSpecializations, serializeSpecializations } from "./specialization";
 import { CreateHolidaySchema } from "./validations/holiday";
 import { ChildSchema } from "./validations/child";
 import { GoalSchema, UpdateGoalSchema } from "./validations/goal";
@@ -116,7 +121,7 @@ export async function createUser(formData: FormData) {
         const rawPassword = formData.get("password") as string || "";
         const rawRole = formData.get("role") as string || "";
         const rawQualification = formData.get("qualification") as string || "";
-        const rawSpecialization = formData.get("specialization") as string || "";
+        const rawSpecialization = serializeSpecializations(parseSpecializations(formData.get("specialization") as string)) ?? "";
         const rawMobile1 = formData.get("mobile1") as string || "";
         const rawMobile2 = formData.get("mobile2") as string || "";
         const rawAddress = formData.get("address") as string || "";
@@ -229,7 +234,15 @@ export async function deleteUser(userId: string) {
 
     if (userId === session.user.id) return { message: "Cannot delete yourself" };
 
-    await db.delete(users).where(eq(users.id, userId));
+    const blocker = await getUserDeleteBlocker(userId);
+    if (blocker) return { message: blocker };
+
+    try {
+        await db.delete(users).where(eq(users.id, userId));
+    } catch (error) {
+        console.error("deleteUser error:", error);
+        return { message: "Cannot delete this user. It still has records attached. Delete those first." };
+    }
     revalidatePath("/settings");
     revalidatePath("/users");
     return { message: "User deleted" };
@@ -293,12 +306,16 @@ export async function deleteTherapy(id: string) {
     const session = await auth();
     if (session?.user?.role !== "ADMIN") return { message: "Unauthorized" };
 
+    const blocker = await getTherapyDeleteBlocker(id);
+    if (blocker) return { message: blocker };
+
     try {
         await db.delete(therapies).where(eq(therapies.id, id));
         revalidatePath("/therapies");
         return { message: "Therapy service deleted" };
     } catch (error) {
-        return { message: "Failed to delete therapy. It might be linked to existing sessions." };
+        console.error("deleteTherapy error:", error);
+        return { message: "Cannot delete this therapy. It still has records attached. Delete those first." };
     }
 }
 
@@ -371,6 +388,88 @@ export async function createSession(formData: FormData) {
     }
 }
 
+type MonthlyPlanItem = {
+    dateString: string; // yyyy-MM-dd
+    sessionDate: Date;
+    skipReason?: "PAST" | "HOLIDAY";
+    holidayName?: string;
+};
+
+function parseMonthlyFormData(formData: FormData) {
+    const selectedDaysStr = formData.get("selectedDays") as string;
+    return {
+        childId: formData.get("childId") as string,
+        therapistId: formData.get("therapistId") as string,
+        therapyId: formData.get("therapyId") as string,
+        durationMinutes: parseInt(formData.get("durationMinutes") as string || "45"),
+        startTime: formData.get("startTime") as string,
+        startDate: formData.get("startDate") as string,
+        endDate: formData.get("endDate") as string,
+        selectedDays: selectedDaysStr ? JSON.parse(selectedDaysStr) : [],
+    };
+}
+
+// Every selected weekday from start date to end date (inclusive), flagged if it will be skipped
+async function buildMonthlyPlan(validated: { startTime: string; startDate: string; endDate: string; selectedDays: number[] }) {
+    const [hours, minutes] = validated.startTime.split(':').map(Number);
+    const [year, month, day] = validated.startDate.split('-').map(Number);
+    const [endYear, endMonth, endDay] = validated.endDate.split('-').map(Number);
+    const lastDate = new Date(endYear, endMonth - 1, endDay);
+    const now = new Date();
+    const plan: MonthlyPlanItem[] = [];
+
+    for (
+        let d = new Date(year, month - 1, day);
+        d <= lastDate;
+        d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+    ) {
+        if (!validated.selectedDays.includes(d.getDay())) continue;
+
+        // Construct a Date object with UTC components matching the IST Wall Time
+        const sessionDate = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), hours, minutes));
+        const dateString = sessionDate.toISOString().split('T')[0];
+
+        // Skip if the date is in the past (local date for accurate comparison)
+        const localCompare = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hours, minutes);
+        if (localCompare < now) {
+            plan.push({ dateString, sessionDate, skipReason: "PAST" });
+            continue;
+        }
+
+        const holiday = await db.query.holidays.findFirst({
+            where: eq(holidays.date, dateString)
+        });
+        if (holiday) {
+            plan.push({ dateString, sessionDate, skipReason: "HOLIDAY", holidayName: holiday.name });
+            continue;
+        }
+
+        plan.push({ dateString, sessionDate });
+    }
+    return plan;
+}
+
+export async function previewMonthlySchedule(formData: FormData) {
+    const session = await auth();
+    if (session?.user?.role !== "ADMIN") return { message: "Unauthorized", items: [] };
+
+    try {
+        const validated = MonthlyScheduleSchema.parse(parseMonthlyFormData(formData));
+        const plan = await buildMonthlyPlan(validated);
+        return {
+            message: "ok",
+            items: plan.map(p => ({ date: p.dateString, skipReason: p.skipReason, holidayName: p.holidayName })),
+        };
+    } catch (error) {
+        if (error instanceof ZodError) {
+            const fieldErrors = formatZodErrors(error);
+            return { message: Object.values(fieldErrors)[0] || "Validation failed", items: [] };
+        }
+        console.error("previewMonthlySchedule error:", error);
+        return { message: "Failed to build preview", items: [] };
+    }
+}
+
 export async function createMonthlySchedule(formData: FormData) {
     const session = await auth();
     if (session?.user?.role !== "ADMIN") return { message: "Unauthorized" };
@@ -384,84 +483,27 @@ export async function createMonthlySchedule(formData: FormData) {
             therapyId: formData.get("therapyId"),
             startTime: formData.get("startTime"),
             startDate: formData.get("startDate"),
-            weeks: formData.get("weeks"),
+            endDate: formData.get("endDate"),
             selectedDaysStr
         });
 
-        const data = {
-            childId: formData.get("childId") as string,
-            therapistId: formData.get("therapistId") as string,
-            therapyId: formData.get("therapyId") as string,
-            durationMinutes: parseInt(formData.get("durationMinutes") as string || "45"),
-            startTime: formData.get("startTime") as string,
-            startDate: formData.get("startDate") as string,
-            weeks: parseInt(formData.get("weeks") as string || "4"),
-            selectedDays: selectedDaysStr ? JSON.parse(selectedDaysStr) : [],
-        };
+        const data = parseMonthlyFormData(formData);
 
         // Validate with Zod schema
         const validated = MonthlyScheduleSchema.parse(data);
         console.log('createMonthlySchedule validated data:', validated);
 
-        const [hours, minutes] = validated.startTime.split(':').map(Number);
-        const [year, month, day] = validated.startDate.split('-').map(Number);
-        const sessionsToInsert = [];
-
-        for (let w = 0; w < validated.weeks; w++) {
-            for (const dayOfWeek of validated.selectedDays) {
-                // Calculate the target date
-                // Start from the base week
-                const weekOffset = w * 7;
-
-                // Create a date object for the start date
-                const baseDate = new Date(year, month - 1, day);
-                const baseDayOfWeek = baseDate.getDay(); // 0 = Sunday, 1 = Monday, etc.
-                // Calculate days to add to reach the target day of week
-                let daysToAdd = dayOfWeek - baseDayOfWeek;
-                if (daysToAdd < 0) daysToAdd += 7;
-
-                const d = new Date(year, month - 1, day + weekOffset + daysToAdd);
-
-                // Construct a Date object with UTC components matching the IST Wall Time
-                const sessionDate = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), hours, minutes));
-
-                console.log('createMonthlySchedule Wall Time (Date.UTC):', {
-                    targetDay: d.getDate(),
-                    displayDate: d.toLocaleDateString(),
-                    displayTime: `${hours}:${minutes}`,
-                    storedAs: sessionDate.toISOString(),
-                });
-
-                // Skip if the date is in the past
-                const now = new Date();
-                // Use local date for accurate "in the past" check
-                const localCompare = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hours, minutes);
-                if (localCompare < now) {
-                    console.log('Skipping past session:', localCompare.toLocaleString());
-                    continue;
-                }
-
-                // Check for Holiday
-                const dateString = sessionDate.toISOString().split('T')[0];
-                const holiday = await db.query.holidays.findFirst({
-                    where: eq(holidays.date, dateString)
-                });
-
-                if (holiday) {
-                    console.log(`Skipping holiday: ${holiday.name} on ${dateString}`);
-                    continue;
-                }
-
-                sessionsToInsert.push({
-                    childId: validated.childId,
-                    therapistId: validated.therapistId,
-                    therapyId: validated.therapyId,
-                    date: sessionDate, // Pass Date object
-                    durationMinutes: validated.durationMinutes,
-                    status: "SCHEDULED" as const,
-                });
-            }
-        }
+        const plan = await buildMonthlyPlan(validated);
+        const sessionsToInsert = plan
+            .filter(p => !p.skipReason)
+            .map(p => ({
+                childId: validated.childId,
+                therapistId: validated.therapistId,
+                therapyId: validated.therapyId,
+                date: p.sessionDate, // Pass Date object
+                durationMinutes: validated.durationMinutes,
+                status: "SCHEDULED" as const,
+            }));
 
         if (sessionsToInsert.length > 0) {
             console.log(`Inserting ${sessionsToInsert.length} sessions...`);
@@ -558,6 +600,9 @@ export async function deleteSession(id: string) {
     const session = await auth();
     if (session?.user?.role !== "ADMIN") return { message: "Unauthorized" };
 
+    const blocker = await getSessionsDeleteBlocker([id]);
+    if (blocker) return { message: blocker };
+
     await db.delete(sessions).where(eq(sessions.id, id));
     revalidatePath("/schedule");
     return { message: "Session deleted" };
@@ -569,6 +614,9 @@ export async function deleteSessions(ids: string[]) {
 
     const validIds = (ids || []).filter(Boolean);
     if (validIds.length === 0) return { message: "No sessions selected" };
+
+    const blocker = await getSessionsDeleteBlocker(validIds);
+    if (blocker) return { message: blocker };
 
     await db.delete(sessions).where(inArray(sessions.id, validIds));
     revalidatePath("/schedule");
@@ -615,7 +663,7 @@ export async function updateUser(userId: string, formData: FormData) {
         const rawPassword = formData.get("password") as string || "";
         const rawRole = formData.get("role") as string || "";
         const rawQualification = formData.get("qualification") as string || "";
-        const rawSpecialization = formData.get("specialization") as string || "";
+        const rawSpecialization = serializeSpecializations(parseSpecializations(formData.get("specialization") as string)) ?? "";
         const rawMobile1 = formData.get("mobile1") as string || "";
         const rawMobile2 = formData.get("mobile2") as string || "";
         const rawAddress = formData.get("address") as string || "";
@@ -1174,10 +1222,14 @@ export async function deleteChild(id: string) {
     const session = await auth();
     if (session?.user?.role !== "ADMIN") return { message: "Unauthorized" };
 
+    const blocker = await getChildDeleteBlocker(id);
+    if (blocker) return { message: blocker };
+
     try {
         await db.delete(children).where(eq(children.id, id));
     } catch (e) {
-        return { message: "Cannot delete child in use" };
+        console.error("deleteChild error:", e);
+        return { message: "Cannot delete this child. It still has records attached. Delete those first." };
     }
 
     revalidatePath("/settings");
@@ -1327,6 +1379,9 @@ export async function deleteGoal(id: string) {
         if (!session?.user || session.user.role === "PARENT") {
             return { message: "Unauthorized" };
         }
+
+        const blocker = await getGoalDeleteBlocker(id);
+        if (blocker) return { message: blocker };
 
         await db.delete(goals).where(eq(goals.id, id));
         revalidatePath("/goals");
@@ -1632,6 +1687,9 @@ export async function deleteHomeProgram(id: string) {
             where: eq(homePrograms.id, id),
             columns: { childId: true }
         });
+
+        const blocker = await getHomeProgramDeleteBlocker(id);
+        if (blocker) return { message: blocker };
 
         await db.delete(homePrograms).where(eq(homePrograms.id, id));
 

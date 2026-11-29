@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -99,7 +100,7 @@ export default function AttendanceFilters({
             </div>
 
             <div className="flex flex-wrap gap-2 w-full md:w-auto">
-                <select
+                <Select
                     className="px-3 py-2 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg text-sm"
                     value={selectedTherapyId || "ALL"}
                     onChange={(e) => handleFilterChange("therapyId", e.target.value)}
@@ -108,10 +109,10 @@ export default function AttendanceFilters({
                     {therapies.map(t => (
                         <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
-                </select>
+                </Select>
 
                 {currentUserRole === "ADMIN" && (
-                    <select
+                    <Select
                         className="px-3 py-2 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg text-sm"
                         value={selectedTherapistId || "ALL"}
                         onChange={(e) => handleFilterChange("therapistId", e.target.value)}
@@ -120,7 +121,7 @@ export default function AttendanceFilters({
                         {therapists.map(t => (
                             <option key={t.id} value={t.id}>{t.name}</option>
                         ))}
-                    </select>
+                    </Select>
                 )}
             </div>
         </div>

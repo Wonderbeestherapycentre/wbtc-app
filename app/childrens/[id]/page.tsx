@@ -6,6 +6,7 @@ import { format, intervalToDuration } from "date-fns";
 import { auth } from "@/auth";
 import AppLayout from "@/components/AppLayout";
 import ChildGoalsTable from "@/components/ChildGoalsTable";
+import { parseSpecializations } from "@/lib/specialization";
 
 interface ChildPageProps {
     params: Promise<{
@@ -41,12 +42,7 @@ export default async function ChildPage({
     const therapyMap = new Map(therapies.map((t: any) => [t.id, t.name]));
 
     const getSpecializationName = (spec: string | null) => {
-        if (!spec) return null;
-        // Check if spec is a UUID (approximate check or check if in map)
-        if (therapyMap.has(spec)) {
-            return therapyMap.get(spec);
-        }
-        return spec;
+        return parseSpecializations(spec).map((id) => therapyMap.get(id) ?? id).join(", ") || null;
     };
 
     return (

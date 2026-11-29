@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -9,6 +10,7 @@ import { PROMPT_OPTIONS } from "@/lib/constants";
 import { SessionNoteSchema } from "@/lib/validations/session-note";
 import { getTodayIST } from "@/lib/utils/timezone";
 import SearchableDropdown from "../ui/SearchableDropdown";
+import { parseSpecializations } from "@/lib/specialization";
 
 interface SessionNoteFormProps {
     mode: "create" | "edit";
@@ -42,9 +44,41 @@ export default function SessionNoteForm({
     const [selectedChildId, setSelectedChildId] = useState<string>(
         isEdit ? note?.childId ?? "" : ""
     );
-    const [selectedTherapyId, setSelectedTherapyId] = useState<string>(
-        isEdit ? note?.therapyId ?? "" : therapistSpecialization ?? ""
-    );
+    const specializationIds = parseSpecializations(therapistSpecialization);
+
+    // Create: therapies the therapist specializes in that the child is assigned to.
+    // If none overlap, fall back to all of the therapist's specializations.
+    const therapyChoicesFor = (childId: string) => {
+        const own = therapies.filter((t) => specializationIds.includes(t.id));
+        if (!childId) return own;
+        const assigned = childrenList.find((c) => c.id === childId)?.assignedTherapies ?? [];
+        const matching = own.filter((t) => assigned.includes(t.id));
+        return matching.length > 0 ? matching : own;
+    };
+
+    const [selectedTherapyId, setSelectedTherapyId] = useState<string>(() => {
+        if (isEdit) return note?.therapyId ?? "";
+        const initial = therapyChoicesFor("");
+        return initial.length === 1 ? initial[0].id : "";
+    });
+
+    const therapyChoices = isEdit
+        ? therapies.filter((t) => t.id === selectedTherapyId)
+        : therapyChoicesFor(selectedChildId);
+    const canPickTherapy = !isEdit && therapyChoices.length > 1;
+
+    const changeTherapy = (therapyId: string) => {
+        if (therapyId === selectedTherapyId) return;
+        setSelectedTherapyId(therapyId);
+        // Objectives belong to goals of the previous therapy.
+        setSelectedObjectives({});
+        if (errors.therapyId) {
+            setErrors((prev) => {
+                const { therapyId: _, ...rest } = prev;
+                return rest;
+            });
+        }
+    };
     const [date, setDate] = useState<string>(
         isEdit ? toDateInputValue(note?.date) : getTodayIST()
     );
@@ -190,6 +224,12 @@ export default function SessionNoteForm({
                             value={selectedChildId}
                             onChange={(val) => {
                                 setSelectedChildId(val);
+                                if (!isEdit) {
+                                    const choices = therapyChoicesFor(val);
+                                    if (!choices.some((t) => t.id === selectedTherapyId)) {
+                                        changeTherapy(choices.length === 1 ? choices[0].id : "");
+                                    }
+                                }
                                 if (errors.childId) {
                                     setErrors((prev) => {
                                         const { childId, ...rest } = prev;
@@ -207,27 +247,31 @@ export default function SessionNoteForm({
 
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Therapy</label>
-                        <select
+                        <Select
                             required
                             value={selectedTherapyId}
-                            onChange={(e) => setSelectedTherapyId(e.target.value)}
-                            disabled={true}
-                            className="w-full px-4 py-2 bg-gray-100 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all opacity-60 cursor-not-allowed"
+                            onChange={(e) => changeTherapy(e.target.value)}
+                            disabled={!canPickTherapy}
+                            className={`w-full px-4 py-2 border ${errors.therapyId ? "border-red-500" : "border-gray-200 dark:border-neutral-700"} rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all ${canPickTherapy ? "bg-white dark:bg-neutral-800" : "bg-gray-100 dark:bg-neutral-800 opacity-60 cursor-not-allowed"}`}
                         >
                             <option value="">Select Therapy</option>
-                            {therapies
-                                .filter((t) => {
-                                    if (!selectedChildId) return true;
-                                    const child = childrenList.find((c) => c.id === selectedChildId);
-                                    return child?.assignedTherapies?.includes(t.id);
-                                })
-                                .map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                        {t.name}
-                                    </option>
-                                ))}
-                        </select>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">Auto-selected from your specialization</p>
+                            {therapyChoices.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                    {t.name}
+                                </option>
+                            ))}
+                        </Select>
+                        {errors.therapyId ? (
+                            <p className="mt-1 text-xs text-red-500">{errors.therapyId}</p>
+                        ) : (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                                {isEdit
+                                    ? "Therapy can't be changed when editing"
+                                    : canPickTherapy
+                                        ? "Choose one of your specializations"
+                                        : "Auto-selected from your specialization"}
+                            </p>
+                        )}
                     </div>
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Date</label>
@@ -331,7 +375,7 @@ export default function SessionNoteForm({
                                     )}
                                     </div>
                                     <div className="space-y-1">
-                                        <select
+                                        <Select
                                             value={activity.prompt}
                                             onChange={(e) => handleActivityChange(index, "prompt", e.target.value)}
                                             className={`w-full px-3 py-2 bg-white dark:bg-neutral-800 border ${errors[`activities.${index}.prompt`] ? "border-red-500" : "border-gray-200 dark:border-neutral-700"} rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all text-sm`}
@@ -342,7 +386,7 @@ export default function SessionNoteForm({
                                                     {opt.value}
                                                 </option>
                                             ))}
-                                        </select>
+                                        </Select>
                                         {errors[`activities.${index}.prompt`] && (
                                             <p className="mt-1 text-[10px] text-red-500 px-1">
                                                 {errors[`activities.${index}.prompt`]}

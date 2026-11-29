@@ -1,4 +1,5 @@
-import { fetchUser } from "@/lib/data";
+import { fetchUser, fetchTherapies } from "@/lib/data";
+import { specializationNames } from "@/lib/specialization";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Mail, Phone, MapPin, Calendar, Award, User, Users } from "lucide-react";
 import Link from "next/link";
@@ -12,7 +13,7 @@ import AppLayout from "@/components/AppLayout";
 export default async function UserDetailsPage({ params }: { params: Promise<{ id: string }> }) {
     const session = await auth();
     const { id } = await params;
-    const user = await fetchUser(id);
+    const [user, therapies] = await Promise.all([fetchUser(id), fetchTherapies(true)]);
 
     if (!user) {
         notFound();
@@ -91,7 +92,7 @@ export default async function UserDetailsPage({ params }: { params: Promise<{ id
                                     </div>
                                     <div className="space-y-1">
                                         <label className="text-xs text-gray-500 uppercase tracking-wide">Specialization</label>
-                                        <p className="text-gray-900 dark:text-white font-medium">{user.specialization || "N/A"}</p>
+                                        <p className="text-gray-900 dark:text-white font-medium">{specializationNames(user.specialization, therapies) || "N/A"}</p>
                                     </div>
                                     <div className="space-y-1">
                                         <label className="text-xs text-gray-500 uppercase tracking-wide">Date of Joining</label>

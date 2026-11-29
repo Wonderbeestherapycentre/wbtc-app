@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useEffect, useCallback } from "react";
 import { Plus, Search, Calendar, CheckCircle2, Circle, Archive, Eye, EyeOff, Edit2, ChevronLeft, ChevronRight } from "lucide-react";
@@ -123,7 +124,7 @@ export default function GoalsClient({
                     </div>
                 )}
                 <div className={`flex gap-2 ${hideSearch ? "" : "sm:ml-auto"}`}>
-                    <select
+                    <Select
                         value={filterStatus}
                         onChange={(e) => handleStatusChange(e.target.value)}
                         className="px-4 py-2 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -132,7 +133,7 @@ export default function GoalsClient({
                         <option value="EMERGING">Emerging</option>
                         <option value="PARTIALLY_ACHIEVED">Partially achieved</option>
                         <option value="ACHIEVED">Achieved</option>
-                    </select>
+                    </Select>
 
                     {role !== "PARENT" && (
                         <button

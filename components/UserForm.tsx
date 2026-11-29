@@ -1,11 +1,13 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createUser, updateUser } from "@/lib/actions";
 import { toast } from "sonner";
-import { Save, ArrowLeft, Check, ChevronsUpDown } from "lucide-react";
+import { Save, ArrowLeft, Check, ChevronsUpDown, Search } from "lucide-react";
+import { parseSpecializations, serializeSpecializations } from "@/lib/specialization";
 
 interface User {
     id: string;
@@ -40,17 +42,15 @@ export default function UserForm({ user, currentUserRole, allChildren = [], ther
     const [selectedChildIds, setSelectedChildIds] = useState<string[]>(
         user?.children?.map(c => c.id) || []
     );
-    const [selectedTherapyId, setSelectedTherapyId] = useState(() => {
-        if (!user?.specialization) return "";
-        try {
-            const parsed = JSON.parse(user.specialization);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
-            return "";
-        } catch (e) {
-            return user.specialization;
-        }
-    });
+    const [selectedTherapyIds, setSelectedTherapyIds] = useState<string[]>(() =>
+        parseSpecializations(user?.specialization)
+    );
+    const [isTherapySelectOpen, setIsTherapySelectOpen] = useState(false);
+    // Active therapies, plus any already-selected ones that have since been deactivated.
+    const therapyOptions = therapies.filter(t => t.status === 'ACTIVE' || selectedTherapyIds.includes(t.id));
+    const therapyName = (id: string) => therapies.find(t => t.id === id)?.name ?? id;
     const [isChildSelectOpen, setIsChildSelectOpen] = useState(false);
+    const [childQuery, setChildQuery] = useState("");
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -62,6 +62,10 @@ export default function UserForm({ user, currentUserRole, allChildren = [], ther
                 return;
             }
             formData.append("childIds", JSON.stringify(selectedChildIds));
+        }
+
+        if (selectedRole === "THERAPIST") {
+            formData.set("specialization", serializeSpecializations(selectedTherapyIds) ?? "");
         }
 
         setFieldErrors({});
@@ -137,7 +141,7 @@ export default function UserForm({ user, currentUserRole, allChildren = [], ther
                         {currentUserRole === "ADMIN" && (
                             <div>
                                 <label className="block text-sm font-medium mb-1 dark:text-gray-300">Role</label>
-                                <select
+                                <Select
                                     name="role"
                                     value={selectedRole}
                                     onChange={(e) => setSelectedRole(e.target.value as any)}
@@ -148,7 +152,7 @@ export default function UserForm({ user, currentUserRole, allChildren = [], ther
                                     <option value="THERAPIST">Therapist</option>
                                     <option value="PARENT">Parent</option>
                                     <option value="ATTENDER">Attender</option>
-                                </select>
+                                </Select>
                                 {fieldErrors.role && (
                                     <p className="text-xs text-red-500 mt-1 ml-1">{fieldErrors.role[0]}</p>
                                 )}
@@ -176,13 +180,31 @@ export default function UserForm({ user, currentUserRole, allChildren = [], ther
                                 )}
 
                                 {isChildSelectOpen && (
-                                    <div className="absolute z-10 w-full mt-1 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-gray-100 dark:border-neutral-800 max-h-60 overflow-auto">
-                                        <div className="p-1">
+                                    <div className="absolute z-10 w-full mt-1 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-gray-100 dark:border-neutral-800 max-h-72 overflow-hidden flex flex-col">
+                                        <div className="p-2 border-b border-gray-100 dark:border-neutral-800">
+                                            <div className="relative">
+                                                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                                <input
+                                                    type="text"
+                                                    autoFocus
+                                                    value={childQuery}
+                                                    onChange={(e) => setChildQuery(e.target.value)}
+                                                    onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+                                                    placeholder="Search by name or case no..."
+                                                    className="w-full pl-8 pr-3 py-2 bg-gray-50 dark:bg-neutral-800 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder:text-gray-400 dark:text-white"
+                                                />
+                                            </div>
+                                        </div>
+                                        <div className="p-1 overflow-y-auto flex-1">
                                             {allChildren.length === 0 ? (
                                                 <div className="px-4 py-2 text-sm text-gray-500">No children available</div>
                                             ) : (
                                                 allChildren
                                                     .filter(child => !child.parent || (user && child.parent.id === user.id) || selectedChildIds.includes(child.id))
+                                                    .filter(child => {
+                                                        const q = childQuery.trim().toLowerCase();
+                                                        return !q || child.name.toLowerCase().includes(q) || (child.caseNumber ?? "").toLowerCase().includes(q);
+                                                    })
                                                     .sort((a, b) => {
                                                         const aSelected = selectedChildIds.includes(a.id);
                                                         const bSelected = selectedChildIds.includes(b.id);
@@ -232,22 +254,57 @@ export default function UserForm({ user, currentUserRole, allChildren = [], ther
                                         <p className="text-xs text-red-500 mt-1 ml-1">{fieldErrors.qualification[0]}</p>
                                     )}
                                 </div>
-                                <div className="animate-fade-in">
+                                <div className="relative animate-fade-in">
                                     <label className="block text-sm font-medium mb-1 dark:text-gray-300">Specialization</label>
-                                    <select
-                                        name="specialization"
-                                        value={selectedTherapyId}
-                                        onChange={(e) => setSelectedTherapyId(e.target.value)}
-                                        className={`w-full px-4 py-2 rounded-xl border ${fieldErrors.specialization ? 'border-red-500' : 'border-gray-200 dark:border-neutral-700'} bg-gray-50 dark:bg-neutral-800 focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all appearance-none`}
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsTherapySelectOpen(!isTherapySelectOpen)}
+                                        className={`w-full px-4 py-2 bg-gray-50 dark:bg-neutral-800 border ${fieldErrors.specialization ? 'border-red-500' : 'border-gray-200 dark:border-neutral-700'} rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all flex items-center justify-between text-left`}
                                     >
-                                        <option value="">Select Therapy</option>
-                                        {therapies
-                                            .filter(t => t.status === 'ACTIVE')
-                                            .map(therapy => (
-                                                <option key={therapy.id} value={therapy.id}>{therapy.name}</option>
-                                            ))
-                                        }
-                                    </select>
+                                        <span
+                                            className={`block truncate ${selectedTherapyIds.length === 0 ? "text-gray-400" : "text-gray-900 dark:text-white"}`}
+                                            title={selectedTherapyIds.map(therapyName).join(", ")}
+                                        >
+                                            {selectedTherapyIds.length === 0
+                                                ? "Select Therapy"
+                                                : selectedTherapyIds.map(therapyName).join(", ")}
+                                        </span>
+                                        <ChevronsUpDown className="w-4 h-4 text-gray-400 shrink-0" />
+                                    </button>
+
+                                    {isTherapySelectOpen && (
+                                        <div className="absolute z-10 w-full mt-1 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-gray-100 dark:border-neutral-800 max-h-72 overflow-y-auto p-1">
+                                            {therapyOptions.length === 0 ? (
+                                                <div className="px-4 py-2 text-sm text-gray-500">No therapies available</div>
+                                            ) : (
+                                                therapyOptions.map((therapy) => {
+                                                    const isSelected = selectedTherapyIds.includes(therapy.id);
+                                                    return (
+                                                        <div
+                                                            key={therapy.id}
+                                                            className={`flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer text-sm transition-colors ${isSelected
+                                                                ? "bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400"
+                                                                : "hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-700 dark:text-gray-300"
+                                                                }`}
+                                                            onClick={() => {
+                                                                setSelectedTherapyIds(prev =>
+                                                                    prev.includes(therapy.id)
+                                                                        ? prev.filter(id => id !== therapy.id)
+                                                                        : [...prev, therapy.id]
+                                                                );
+                                                            }}
+                                                        >
+                                                            <span>
+                                                                {therapy.name}
+                                                                {therapy.status !== 'ACTIVE' && <span className="text-xs text-gray-400"> (inactive)</span>}
+                                                            </span>
+                                                            {isSelected && <Check className="w-4 h-4" />}
+                                                        </div>
+                                                    );
+                                                })
+                                            )}
+                                        </div>
+                                    )}
                                     {fieldErrors.specialization && (
                                         <p className="text-xs text-red-500 mt-1 ml-1">{fieldErrors.specialization[0]}</p>
                                     )}
@@ -307,14 +364,14 @@ export default function UserForm({ user, currentUserRole, allChildren = [], ther
 
                         <div>
                             <label className="block text-sm font-medium mb-1 dark:text-gray-300">Status</label>
-                            <select
+                            <Select
                                 name="status"
                                 defaultValue={user?.status || "ACTIVE"}
                                 className={`w-full px-4 py-2 rounded-xl border ${fieldErrors.status ? 'border-red-500' : 'border-gray-200 dark:border-neutral-700'} bg-gray-50 dark:bg-neutral-800 focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all appearance-none`}
                             >
                                 <option value="ACTIVE">Active</option>
                                 <option value="INACTIVE">Inactive</option>
-                            </select>
+                            </Select>
                             {fieldErrors.status && (
                                 <p className="text-xs text-red-500 mt-1 ml-1">{fieldErrors.status[0]}</p>
                             )}

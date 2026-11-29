@@ -18,6 +18,7 @@ import type { MobileUser } from "./auth";
 import { parentOwnsChild } from "./children";
 import { childScope } from "./data";
 import { HttpError, isUuid } from "./http";
+import { parseSpecializations } from "@/lib/specialization";
 
 /**
  * Goals, session notes and home programs for the mobile app.
@@ -217,11 +218,14 @@ export async function getSessionNoteFormOptions(user: MobileUser) {
         }),
     ]);
 
-    const therapy = await specializationTherapy(me?.specialization);
+    const specialized = await specializationTherapies(me?.specialization);
 
     return {
         today: getTodayIST(),
-        therapy,
+        /** First specialization — kept for app builds that only know one therapy. */
+        therapy: specialized[0] ?? null,
+        /** All of the therapist's specializations. */
+        therapies: specialized,
         children: kids.map((c) => ({
             id: c.id,
             name: c.name,
@@ -241,16 +245,18 @@ export async function getSessionNoteFormOptions(user: MobileUser) {
     };
 }
 
-async function specializationTherapy(specialization: string | null | undefined) {
-    if (!isUuid(specialization)) return null;
-    const row = await db.query.therapies.findFirst({
-        where: eq(therapies.id, specialization),
+/** The therapist's specialization therapies, in the order they were saved. */
+async function specializationTherapies(specialization: string | null | undefined) {
+    const ids = parseSpecializations(specialization).filter((id) => isUuid(id));
+    if (ids.length === 0) return [];
+    const rows = await db.query.therapies.findMany({
+        where: inArray(therapies.id, ids),
         columns: { id: true, name: true },
     });
-    return row ?? null;
+    return ids.map((id) => rows.find((r) => r.id === id)).filter((r): r is { id: string; name: string } => !!r);
 }
 
-type NoteBody = { childId?: unknown; date?: unknown; goalsAddressed?: unknown; activities?: unknown; littleWins?: unknown };
+type NoteBody = { childId?: unknown; therapyId?: unknown; date?: unknown; goalsAddressed?: unknown; activities?: unknown; littleWins?: unknown };
 
 /** Validates the shared fields, using the same rules as SessionNoteSchema. */
 async function parseNoteFields(user: MobileUser, childId: string, therapyId: string, body: NoteBody) {
@@ -299,13 +305,24 @@ export async function createSessionNoteForTherapist(user: MobileUser, body: Note
     const child = await db.query.children.findFirst({
         where: and(eq(children.id, childId), eq(children.status, "ACTIVE"), childScope(user)),
         columns: { id: true },
+        with: { therapyTypes: { columns: { therapyId: true } } },
     });
     if (!child) throw new HttpError(400, "Please select a child");
 
-    // Website: therapy is auto-selected from the therapist's specialization.
+    // Website: therapy comes from the therapist's specialization(s).
     const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { specialization: true } });
-    const therapy = await specializationTherapy(me?.specialization);
-    if (!therapy) throw new HttpError(400, "Your therapy specialization isn't set. Please contact the admin.");
+    const specialized = await specializationTherapies(me?.specialization);
+    if (specialized.length === 0) throw new HttpError(400, "Your therapy specialization isn't set. Please contact the admin.");
+
+    let therapy: { id: string; name: string } | undefined;
+    if (typeof body.therapyId === "string" && body.therapyId) {
+        therapy = specialized.find((t) => t.id === body.therapyId);
+        if (!therapy) throw new HttpError(400, "Please select one of your specialization therapies");
+    } else {
+        // Older app builds send no therapyId: prefer a specialization the child is assigned to.
+        const assigned = child.therapyTypes.map((t) => t.therapyId);
+        therapy = specialized.find((t) => assigned.includes(t.id)) ?? specialized[0];
+    }
 
     const fields = await parseNoteFields(user, childId, therapy.id, body);
     const [row] = await db

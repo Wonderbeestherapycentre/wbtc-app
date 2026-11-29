@@ -1,12 +1,14 @@
 "use client";
+import Select from "@/components/ui/Select";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { format, endOfMonth, parseISO } from "date-fns";
 import { Calendar, Clock, RotateCcw, User, Baby, Activity, ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { createSession, createMonthlySchedule, updateSession } from "@/lib/actions";
+import { createSession, createMonthlySchedule, previewMonthlySchedule, updateSession } from "@/lib/actions";
 import { getISTDateString, getISTTimeString } from "@/lib/utils/timezone";
+import { hasSpecialization } from "@/lib/specialization";
 
 interface Child {
     id: string;
@@ -36,10 +38,23 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
     const [startTime, setStartTime] = useState(sessionToEdit ? getISTTimeString(new Date(sessionToEdit.date)) : "09:00");
     const [duration, setDuration] = useState(String(sessionToEdit?.durationMinutes || "45"));
     const [status, setStatus] = useState<"SCHEDULED" | "COMPLETED" | "CANCELLED" | "RESCHEDULED">(sessionToEdit?.status || "SCHEDULED");
-    const [weeks, setWeeks] = useState("4");
+    const [endDate, setEndDate] = useState(format(endOfMonth(new Date()), "yyyy-MM-dd"));
+    // Last day of the start date's month — end date can't go past this
+    const maxEndDate = date ? format(endOfMonth(parseISO(date)), "yyyy-MM-dd") : "";
+
+    const handleStartDateChange = (value: string) => {
+        setDate(value);
+        if (!value) return;
+        const monthEnd = format(endOfMonth(parseISO(value)), "yyyy-MM-dd");
+        // Keep end date inside the new start date's month
+        if (!endDate || endDate < value || endDate > monthEnd) {
+            setEndDate(monthEnd);
+        }
+    };
     const [selectedDays, setSelectedDays] = useState<number[]>([]);
     const [isPending, setIsPending] = useState(false);
     const [message, setMessage] = useState("");
+    const [preview, setPreview] = useState<{ date: string; skipReason?: "PAST" | "HOLIDAY"; holidayName?: string }[] | null>(null);
 
     const handleTherapyChange = (therapyId: string) => {
         setSelectedTherapyId(therapyId);
@@ -63,23 +78,87 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
         }
     };
 
+    // Weekdays (0=Sun..6=Sat) that actually fall between start date and end date
+    const availableDays = (() => {
+        const set = new Set<number>();
+        if (!date || !endDate || endDate < date) return set;
+        let d = parseISO(date);
+        const last = parseISO(endDate);
+        while (d <= last && set.size < 7) {
+            set.add(d.getDay());
+            d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+        }
+        return set;
+    })();
+
+    // Drop any selected days that are no longer inside the date range
+    useEffect(() => {
+        setSelectedDays(prev => {
+            const next = prev.filter(d => availableDays.has(d));
+            return next.length === prev.length ? prev : next;
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [date, endDate]);
+
     const toggleDay = (day: number) => {
         setSelectedDays(prev =>
             prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]
         );
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsPending(true);
-        setMessage("");
-
+    const buildFormData = () => {
         const formData = new FormData();
         formData.append("childId", selectedChildId);
         formData.append("therapistId", selectedTherapistId);
         formData.append("therapyId", selectedTherapyId);
         formData.append("durationMinutes", duration);
         formData.append("status", status);
+        return formData;
+    };
+
+    const isRecurring = mode === "MONTHLY" && !sessionToEdit;
+
+    // Any change to the inputs invalidates the preview
+    useEffect(() => {
+        setPreview(null);
+    }, [mode, selectedChildId, selectedTherapyId, selectedTherapistId, date, endDate, startTime, duration, selectedDays]);
+
+    const handlePreview = async () => {
+        setIsPending(true);
+        setMessage("");
+        try {
+            const formData = buildFormData();
+            formData.append("startTime", startTime);
+            formData.append("startDate", date);
+            formData.append("endDate", endDate);
+            formData.append("selectedDays", JSON.stringify(selectedDays));
+            const res = await previewMonthlySchedule(formData);
+            if (res.message !== "ok") {
+                setMessage(res.message);
+                return;
+            }
+            setPreview(res.items);
+        } catch (error) {
+            console.error('Preview error:', error);
+            setMessage("Something went wrong");
+        } finally {
+            setIsPending(false);
+        }
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+
+        // Recurring: first show the preview, save only after confirm
+        if (isRecurring && !preview) {
+            await handlePreview();
+            return;
+        }
+
+        setIsPending(true);
+        setMessage("");
+
+        const formData = buildFormData();
 
         try {
             let res;
@@ -94,7 +173,7 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
             } else {
                 formData.append("startTime", startTime);
                 formData.append("startDate", date);
-                formData.append("weeks", weeks);
+                formData.append("endDate", endDate);
                 formData.append("selectedDays", JSON.stringify(selectedDays));
                 res = await createMonthlySchedule(formData);
             }
@@ -173,7 +252,7 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                             <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Child</label>
                             <div className="relative">
                                 <Baby className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                                <select
+                                <Select
                                     required
                                     disabled={!!sessionToEdit}
                                     value={selectedChildId}
@@ -182,7 +261,7 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                 >
                                     <option value="">Select Child</option>
                                     {children.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                </select>
+                                </Select>
                             </div>
                         </div>
 
@@ -193,7 +272,7 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                     <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Therapy Type</label>
                                     <div className="relative">
                                         <Activity className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                                        <select
+                                        <Select
                                             required
                                             value={selectedTherapyId}
                                             onChange={(e) => handleTherapyChange(e.target.value)}
@@ -203,7 +282,7 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                             {selectedChild.therapyTypes?.map(t => (
                                                 <option key={t.therapyId} value={t.therapyId}>{t.therapy.name}</option>
                                             ))}
-                                        </select>
+                                        </Select>
                                     </div>
                                 </div>
 
@@ -212,7 +291,7 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                     <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Therapist</label>
                                     <div className="relative">
                                         <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                                        <select
+                                        <Select
                                             required
                                             value={selectedTherapistId}
                                             onChange={(e) => setSelectedTherapistId(e.target.value)}
@@ -232,23 +311,13 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                             )}
                                             {/* Show other eligible therapists */}
                                             <optgroup label="Other Qualified Therapists">
-                                                {allTherapists?.filter(t => {
-                                                    try {
-                                                        const spec = t.specialization;
-                                                        if (!spec) return false;
-                                                        if (spec === selectedTherapyId) return true;
-                                                        const parsed = JSON.parse(spec);
-                                                        return Array.isArray(parsed) && parsed.includes(selectedTherapyId);
-                                                    } catch (e) {
-                                                        return t.specialization === selectedTherapyId;
-                                                    }
-                                                })
+                                                {allTherapists?.filter(t => hasSpecialization(t.specialization, selectedTherapyId))
                                                     .filter(t => !selectedChild.therapyTypes?.some(st => st.therapistId === t.id && st.therapyId === selectedTherapyId))
                                                     .map(t => (
                                                         <option key={`other-${t.id}`} value={t.id}>{t.name}</option>
                                                     ))}
                                             </optgroup>
-                                        </select>
+                                        </Select>
                                     </div>
                                     {!sessionToEdit && <p className="text-[10px] text-gray-400 mt-1 italic">Therapist is automatically assigned based on therapy type</p>}
                                 </div>
@@ -264,15 +333,32 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                     type="date"
                                     required
                                     value={date}
-                                    onChange={(e) => setDate(e.target.value)}
+                                    onChange={(e) => handleStartDateChange(e.target.value)}
                                     className="w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all"
                                 />
                             </div>
+                            {mode === "MONTHLY" && !sessionToEdit && (
+                                <div>
+                                    <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">End Date</label>
+                                    <input
+                                        type="date"
+                                        required
+                                        min={date}
+                                        max={maxEndDate}
+                                        value={endDate}
+                                        onChange={(e) => setEndDate(e.target.value)}
+                                        className="w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all"
+                                    />
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4 md:contents">
                             <div>
                                 <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Start Time</label>
                                 <div className="relative">
                                     <Clock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                                    <select
+                                    <Select
                                         required
                                         value={startTime}
                                         onChange={(e) => setStartTime(e.target.value)}
@@ -309,17 +395,14 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                             }
                                             return options;
                                         })()}
-                                    </select>
+                                    </Select>
                                 </div>
                             </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4 md:contents">
                             <div>
                                 <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Duration</label>
                                 <div className="relative">
                                     <Clock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                                    <select
+                                    <Select
                                         value={duration}
                                         onChange={(e) => setDuration(e.target.value)}
                                         className="w-full pl-10 pr-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all appearance-none"
@@ -328,13 +411,13 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                         <option value="45">45 min</option>
                                         <option value="60">60 min</option>
                                         <option value="90">90 min</option>
-                                    </select>
+                                    </Select>
                                 </div>
                             </div>
                             {sessionToEdit && (
                                 <div>
                                     <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Status</label>
-                                    <select
+                                    <Select
                                         value={status}
                                         onChange={(e) => setStatus(e.target.value as any)}
                                         className="w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all appearance-none"
@@ -343,40 +426,31 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                         <option value="COMPLETED">Completed</option>
                                         <option value="CANCELLED">Cancelled</option>
                                         <option value="RESCHEDULED">Rescheduled</option>
-                                    </select>
+                                    </Select>
                                 </div>
                             )}
                         </div>
 
                         {mode === "MONTHLY" && !sessionToEdit && (
-                            <div className="col-span-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 animate-slide-up">
+                            <div className="lg:col-span-2 animate-slide-up">
                                 <div>
-                                <div>
-                                    <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Repeat For (Weeks)</label>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        max="52"
-                                        value={weeks}
-                                        onChange={(e) => setWeeks(e.target.value)}
-                                        className="w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all"
-                                    />
-                                </div>
-                                </div>
-                                <div className="lg:col-span-2">
                                     <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">On Days</label>
                                     <div className="flex flex-wrap gap-2">
                                         {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => {
                                             const dayVal = (i + 1) % 7;
                                             const isSelected = selectedDays.includes(dayVal);
+                                            const isAvailable = availableDays.has(dayVal);
                                             return (
                                                 <button
                                                     key={label}
                                                     type="button"
+                                                    disabled={!isAvailable}
                                                     onClick={() => toggleDay(dayVal)}
-                                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${isSelected
-                                                        ? "bg-blue-600 border-blue-600 text-white"
-                                                        : "bg-white dark:bg-neutral-800 border-gray-200 dark:border-neutral-700 text-gray-600 dark:text-gray-300 hover:border-blue-400"
+                                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${!isAvailable
+                                                        ? "bg-gray-100 dark:bg-neutral-800/50 border-gray-100 dark:border-neutral-800 text-gray-300 dark:text-neutral-600 cursor-not-allowed"
+                                                        : isSelected
+                                                            ? "bg-blue-600 border-blue-600 text-white"
+                                                            : "bg-white dark:bg-neutral-800 border-gray-200 dark:border-neutral-700 text-gray-600 dark:text-gray-300 hover:border-blue-400"
                                                         }`}
                                                 >
                                                     {label}
@@ -395,13 +469,85 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                         </div>
                     )}
 
-                    <div className="pt-4 border-t border-gray-100 dark:border-neutral-800 flex justify-end">
+                    {isRecurring && preview && (() => {
+                        const toCreate = preview.filter(p => !p.skipReason);
+                        const skipped = preview.filter(p => p.skipReason);
+                        const therapyName = selectedChild?.therapyTypes?.find(t => t.therapyId === selectedTherapyId)?.therapy.name;
+                        const therapistName =
+                            selectedChild?.therapyTypes?.find(t => t.therapistId === selectedTherapistId)?.therapist.name ||
+                            allTherapists?.find(t => t.id === selectedTherapistId)?.name;
+                        const [h, m] = startTime.split(":").map(Number);
+                        const timeLabel = format(new Date(2000, 0, 1, h, m), "hh:mm a");
+                        return (
+                            <div className="rounded-xl border border-blue-100 dark:border-blue-900/40 bg-blue-50/50 dark:bg-blue-950/20 p-4 space-y-3 animate-slide-up">
+                                <div>
+                                    <h4 className="text-sm font-bold text-gray-900 dark:text-white">Preview</h4>
+                                    <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">
+                                        {selectedChild?.name}
+                                        {therapyName ? ` · ${therapyName}` : ""}
+                                        {therapistName ? ` · ${therapistName}` : ""}
+                                        {` · ${timeLabel} · ${duration} min`}
+                                    </p>
+                                </div>
+
+                                <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+                                    {toCreate.length} session{toCreate.length === 1 ? "" : "s"} will be created
+                                    {skipped.length > 0 && <span className="font-normal text-gray-500"> · {skipped.length} skipped</span>}
+                                </p>
+
+                                <div className="flex flex-wrap gap-2">
+                                    {preview.map(p => {
+                                        const label = format(parseISO(p.date), "EEE, dd MMM");
+                                        if (!p.skipReason) {
+                                            return (
+                                                <span key={p.date} className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-neutral-800 border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300">
+                                                    {label}
+                                                </span>
+                                            );
+                                        }
+                                        return (
+                                            <span
+                                                key={p.date}
+                                                title={p.skipReason === "HOLIDAY" ? `Holiday: ${p.holidayName}` : "Date/time already passed"}
+                                                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 dark:bg-neutral-800/50 border border-gray-200 dark:border-neutral-800 text-gray-400 line-through"
+                                            >
+                                                {label} · {p.skipReason === "HOLIDAY" ? p.holidayName || "Holiday" : "Past"}
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })()}
+
+                    <div className="pt-4 border-t border-gray-100 dark:border-neutral-800 flex flex-col-reverse md:flex-row justify-end gap-3">
+                        {isRecurring && preview && (
+                            <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => setPreview(null)}
+                                className="w-full md:w-auto px-6 py-3 bg-white dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-700 rounded-xl font-bold transition-all"
+                            >
+                                Edit
+                            </button>
+                        )}
                         <button
                             type="submit"
-                            disabled={isPending || !selectedChildId || (mode === "MONTHLY" && selectedDays.length === 0)}
+                            disabled={
+                                isPending ||
+                                !selectedChildId ||
+                                (mode === "MONTHLY" && (selectedDays.length === 0 || !endDate || endDate < date || endDate > maxEndDate)) ||
+                                (isRecurring && !!preview && preview.every(p => p.skipReason))
+                            }
                             className="w-full md:w-auto md:min-w-[200px] px-6 py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-bold shadow-lg shadow-blue-600/20 transition-all transform active:scale-95"
                         >
-                            {isPending ? "Saving..." : sessionToEdit ? "Update Session" : "Schedule Session"}
+                            {isPending
+                                ? (isRecurring && !preview ? "Loading preview..." : "Saving...")
+                                : sessionToEdit
+                                    ? "Update Session"
+                                    : isRecurring
+                                        ? (preview ? `Confirm & Schedule (${preview.filter(p => !p.skipReason).length})` : "Preview Sessions")
+                                        : "Schedule Session"}
                         </button>
                     </div>
                 </form>

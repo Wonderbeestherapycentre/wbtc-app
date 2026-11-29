@@ -1,4 +1,5 @@
 "use client";
+import Select from "@/components/ui/Select";
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
@@ -100,7 +101,7 @@ export default function FeeReportsFilter({ defaultStartDate, defaultEndDate, the
                 <label className="text-xs font-semibold text-gray-500 uppercase flex items-center gap-2">
                     Therapy Type
                 </label>
-                <select
+                <Select
                     value={therapyId}
                     onChange={handleTherapyChange}
                     className="block w-full px-3 py-2 text-sm bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
@@ -109,14 +110,14 @@ export default function FeeReportsFilter({ defaultStartDate, defaultEndDate, the
                     {therapies.map(t => (
                         <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
-                </select>
+                </Select>
             </div>
 
             <div className="space-y-1">
                 <label className="text-xs font-semibold text-gray-500 uppercase flex items-center gap-2">
                     Child
                 </label>
-                <select
+                <Select
                     value={childId}
                     onChange={handleChildChange}
                     className="block w-full px-3 py-2 text-sm bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none appearance-none"
@@ -125,7 +126,7 @@ export default function FeeReportsFilter({ defaultStartDate, defaultEndDate, the
                     {children.map(c => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
-                </select>
+                </Select>
             </div>
 
             {/* {(startDate || endDate) && (
