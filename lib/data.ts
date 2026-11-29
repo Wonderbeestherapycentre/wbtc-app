@@ -5,6 +5,7 @@ import { eq, desc, and, asc, sql, count, gte, lte, ilike, or, inArray } from "dr
 import { auth } from "@/auth";
 import { convertUTCToIST } from "./utils/timezone";
 import { formatDateToLocal } from "./utils";
+import { getAbsentCredits, type AbsentCredit } from "./absent-credit";
 
 // Fetch holidays within optional date range
 export async function fetchHolidays(startDate?: Date, endDate?: Date) {
@@ -271,7 +272,22 @@ export async function fetchSessionById(id: string) {
         return null; // Unauthorized
     }
 
-    return { ...data, date: convertUTCToIST(data.date) };
+    // Dates of the linked sessions (reschedule from / to), for display.
+    const linkedIds = [data.rescheduleFrom, data.rescheduleTo].filter((v): v is string => !!v);
+    const linked = linkedIds.length
+        ? await db.query.sessions.findMany({ where: inArray(sessions.id, linkedIds), columns: { id: true, date: true } })
+        : [];
+    const linkedDate = (lid: string | null) => {
+        const row = lid ? linked.find(l => l.id === lid) : undefined;
+        return row ? convertUTCToIST(row.date) : null;
+    };
+
+    return {
+        ...data,
+        date: convertUTCToIST(data.date),
+        rescheduleFromDate: linkedDate(data.rescheduleFrom),
+        rescheduleToDate: linkedDate(data.rescheduleTo),
+    };
 }
 
 export async function fetchSessions(startDate?: Date, endDate?: Date, therapistId?: string) {
@@ -964,10 +980,20 @@ export async function fetchChildFeeDetails(
             .join("")
             .toUpperCase();
         therapyFees[shortName] = feePerSession;
-        assignedTherapyBreakdown[shortName] = (assignedTherapyBreakdown[shortName] || 0) + 1;
 
         const isMonthly = s.therapy.paymentType === "MONTH";
         const monthDedupKey = `${s.therapyId}|${s.date.getFullYear()}-${s.date.getMonth()}`;
+
+        // A rescheduled session (created to replace a missed one) is not billed —
+        // the original session is billed instead.
+        if (s.rescheduleFrom) {
+            if (s.attendance === "PRESENT") presentCount++;
+            else if (s.attendance === "ABSENT") absentCount++;
+            else if (s.attendance === "EXCUSED") excusedCount++;
+            return { ...s, fee: 0 };
+        }
+
+        assignedTherapyBreakdown[shortName] = (assignedTherapyBreakdown[shortName] || 0) + 1;
 
         // All assigned sessions count towards Total Assigned Fee
         if (isMonthly) {
@@ -1008,6 +1034,17 @@ export async function fetchChildFeeDetails(
         paidAmount += Number(p.amount);
     });
 
+    // Previous-month absent credit (see lib/absent-credit.ts)
+    const credit = filters?.startDate && filters?.endDate
+        ? (await getAbsentCredits(
+            [childId],
+            filters.startDate.toISOString().slice(0, 10),
+            filters.endDate.toISOString().slice(0, 10),
+            filters.therapyId,
+        )).get(childId)
+        : undefined;
+    const absentCredit = credit?.total ?? 0;
+
     return {
         child,
         summary: {
@@ -1016,9 +1053,12 @@ export async function fetchChildFeeDetails(
             absent: absentCount,
             excused: excusedCount,
             totalFee, // Attended Fee
-            totalAssignedFee, // Total Bill Fee
+            totalAssignedFee, // Total Bill Fee (before absent credit)
+            absentCredit,
+            absentCreditLines: credit?.lines ?? [],
+            netBill: totalAssignedFee - absentCredit,
             paidFee: paidAmount,
-            pendingFees: totalAssignedFee - paidAmount,
+            pendingFees: totalAssignedFee - absentCredit - paidAmount,
             therapyFees,
             assignedTherapyBreakdown
         },
@@ -1216,6 +1256,15 @@ export async function fetchChildrenFeeSummary(startDate?: Date, endDate?: Date, 
         if (entry) {
             entry.therapistNames.add(session.therapist.name);
 
+            // A rescheduled session (created to replace a missed one) is not billed —
+            // the original session is billed instead. Attendance is still counted.
+            if (session.rescheduleFrom) {
+                if (session.attendance === "PRESENT") entry.present++;
+                else if (session.attendance === "ABSENT") entry.absent++;
+                else if (session.attendance === "EXCUSED") entry.excused++;
+                return;
+            }
+
             const customFeeObj = session.child.therapyTypes.find(ct => ct.therapyId === session.therapyId);
             const feePerSession = customFeeObj?.feePerSession ? Number(customFeeObj.feePerSession) : Number(session.therapy.chargePerSession || 0);
 
@@ -1281,15 +1330,34 @@ export async function fetchChildrenFeeSummary(startDate?: Date, endDate?: Date, 
         }
     });
 
+    // Previous-month absent credit (see lib/absent-credit.ts)
+    const credits = startDate && endDate
+        ? await getAbsentCredits(
+            allChildren.map(c => c.id),
+            startDate.toISOString().slice(0, 10),
+            endDate.toISOString().slice(0, 10),
+            therapyId,
+        )
+        : new Map<string, AbsentCredit>();
+
     // Convert to array
-    const report = Array.from(fullSummaryMap.values()).map(item => ({
-        ...item,
-        therapistNames: Array.from(item.therapistNames).join(", ")
-    })).filter(item => {
+    const report = Array.from(fullSummaryMap.values()).map(item => {
+        const credit = credits.get(item.childId);
+        const absentCredit = credit?.total ?? 0;
+        return {
+            ...item,
+            therapistNames: Array.from(item.therapistNames).join(", "),
+            absentCredit,
+            absentCreditLines: credit?.lines ?? [],
+            /** Total Bill after the previous-month absent credit. */
+            netBill: item.totalAssignedFee - absentCredit,
+        };
+    }).filter(item => {
         const hasSessions = item.totalAssignedFee > 0;
         const hasPayments = item.paidFee > 0;
-        if (therapyId && therapyId !== "ALL") return hasSessions;
-        return hasSessions || hasPayments;
+        const hasCredit = item.absentCredit > 0;
+        if (therapyId && therapyId !== "ALL") return hasSessions || hasCredit;
+        return hasSessions || hasPayments || hasCredit;
     });
 
 
@@ -1446,7 +1514,10 @@ export async function fetchGlobalSessionHistory(
 
         if (s.attendance === "PRESENT") {
             totalPresent++;
-            if (s.therapy.paymentType === "MONTH") {
+            // Rescheduled sessions are not billed (the original session is).
+            if (s.rescheduleFrom) {
+                // no fee
+            } else if (s.therapy.paymentType === "MONTH") {
                 const sessionDate = new Date(s.date);
                 const monthDedupKey = `${s.childId}|${s.therapyId}|${sessionDate.getFullYear()}-${sessionDate.getMonth()}`;
                 if (!monthlyPresentCounted.has(monthDedupKey)) {

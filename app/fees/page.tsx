@@ -38,7 +38,8 @@ export default async function FeesPage(props: { searchParams: Promise<{ startDat
     ]);
 
     // Calculate Totals
-    const grandTotal = summaryData.reduce((acc: number, curr: any) => acc + curr.totalAssignedFee, 0);
+    // Total Bill after previous-month absent credits
+    const grandTotal = summaryData.reduce((acc: number, curr: any) => acc + (curr.netBill ?? curr.totalAssignedFee), 0);
     const totalPaid = summaryData.reduce((acc: number, curr: any) => acc + curr.paidFee, 0);
     const totalPending = grandTotal - totalPaid;
     const grandBreakdown = summaryData.reduce((acc: Record<string, number>, curr: any) => {

@@ -46,6 +46,11 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
     const originalStatus = sessionToEdit?.status || "SCHEDULED";
     const attendance: "PRESENT" | "ABSENT" | "EXCUSED" | null = sessionToEdit?.attendance ?? null;
     const isRescheduling = !!sessionToEdit && (date !== originalDate || startTime !== originalTime);
+    // Missed session (Absent/Excused) → reschedule keeps the original and creates a new linked one.
+    const keepsOriginal = attendance === "ABSENT" || attendance === "EXCUSED";
+    // Already rescheduled once → its date/time can't change again (edit the new session instead).
+    const alreadyRescheduledTo: Date | null = sessionToEdit?.rescheduleToDate ? new Date(sessionToEdit.rescheduleToDate) : null;
+    const rescheduledFrom: Date | null = sessionToEdit?.rescheduleFromDate ? new Date(sessionToEdit.rescheduleFromDate) : null;
     const [isRescheduleConfirmOpen, setIsRescheduleConfirmOpen] = useState(false);
 
     // Changing the date/time makes it a reschedule; moving it back restores the original status.
@@ -230,15 +235,18 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
         return format(dt, "EEE, dd MMM yyyy 'at' hh:mm a");
     };
 
-    const rescheduleDescription = [
-        `Move this session from ${formatSlot(originalDate, originalTime)} to ${formatSlot(date, startTime)}.`,
-        `Status will change to Rescheduled.`,
-        attendance === "ABSENT"
-            ? "The Absent attendance will be removed, so attendance can be marked again for the new date."
-            : attendance
-                ? `The ${attendance.charAt(0) + attendance.slice(1).toLowerCase()} attendance will be removed, so attendance can be marked again for the new date.`
-                : "",
-    ].filter(Boolean).join(" ");
+    const attendanceLabel = attendance ? attendance.charAt(0) + attendance.slice(1).toLowerCase() : "";
+    const rescheduleDescription = keepsOriginal
+        ? [
+            `A new session will be created on ${formatSlot(date, startTime)} with status Rescheduled.`,
+            `The original session on ${formatSlot(originalDate, originalTime)} stays as it is (${attendanceLabel}) and is the one billed — the new session is not billed.`,
+            `Both will show where they were rescheduled from / to.`,
+        ].join(" ")
+        : [
+            `Move this session from ${formatSlot(originalDate, originalTime)} to ${formatSlot(date, startTime)}.`,
+            `Status will change to Rescheduled.`,
+            attendance ? `The ${attendanceLabel} attendance will be removed, so attendance can be marked again for the new date.` : "",
+        ].filter(Boolean).join(" ");
 
     const selectedChild = children.find(c => c.id === selectedChildId);
 
@@ -263,6 +271,22 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                 </div>
 
                 <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4">
+                    {(rescheduledFrom || alreadyRescheduledTo) && (
+                        <div className="rounded-xl border border-purple-200 dark:border-purple-900/50 bg-purple-50 dark:bg-purple-950/20 px-4 py-3 text-sm text-purple-800 dark:text-purple-300 space-y-0.5">
+                            {rescheduledFrom && (
+                                <p>
+                                    <span className="font-bold">Rescheduled from</span> {format(rescheduledFrom, "EEE, dd MMM yyyy, hh:mm a")}
+                                    <span className="text-xs text-purple-600 dark:text-purple-400"> · not billed (the original session is billed)</span>
+                                </p>
+                            )}
+                            {alreadyRescheduledTo && (
+                                <p>
+                                    <span className="font-bold">Rescheduled to</span> {format(alreadyRescheduledTo, "EEE, dd MMM yyyy, hh:mm a")}
+                                    <span className="text-xs text-purple-600 dark:text-purple-400"> · this session can't be edited; edit the new session instead</span>
+                                </p>
+                            )}
+                        </div>
+                    )}
                     {/* Mode Toggle */}
                     {!sessionToEdit && (
                         <div className="flex p-1 bg-gray-100 dark:bg-neutral-800 rounded-xl md:max-w-md">
@@ -378,8 +402,9 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                     type="date"
                                     required
                                     value={date}
+                                    disabled={!!alreadyRescheduledTo}
                                     onChange={(e) => handleStartDateChange(e.target.value)}
-                                    className="w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all"
+                                    className={`w-full px-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all ${alreadyRescheduledTo ? "opacity-70 cursor-not-allowed" : ""}`}
                                 />
                             </div>
                             {mode === "MONTHLY" && !sessionToEdit && (
@@ -406,8 +431,9 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                     <Select
                                         required
                                         value={startTime}
+                                        disabled={!!alreadyRescheduledTo}
                                         onChange={(e) => setStartTime(e.target.value)}
-                                        className="w-full pl-10 pr-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all appearance-none"
+                                        className={`w-full pl-10 pr-4 py-2.5 bg-gray-50 dark:bg-neutral-800 border-none rounded-xl focus:ring-2 focus:ring-blue-500 transition-all appearance-none ${alreadyRescheduledTo ? "opacity-70 cursor-not-allowed" : ""}`}
                                     >
                                         {(() => {
                                             const options = [];
@@ -474,7 +500,11 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                         <option value="RESCHEDULED">Rescheduled</option>
                                     </Select>
                                     {isRescheduling && (
-                                        <p className="text-[10px] text-purple-600 mt-1">Date/time changed — will be saved as Rescheduled</p>
+                                        <p className="text-[10px] text-purple-600 mt-1">
+                                            {keepsOriginal
+                                                ? "Date/time changed — a new Rescheduled session will be created"
+                                                : "Date/time changed — will be saved as Rescheduled"}
+                                        </p>
                                     )}
                                 </div>
                             )}
@@ -489,11 +519,14 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                                                 : attendance === "EXCUSED"
                                                     ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400"
                                                     : "bg-gray-200 text-gray-600 dark:bg-neutral-700 dark:text-gray-300"
-                                            } ${isRescheduling && attendance ? "line-through opacity-60" : ""}`}>
+                                            } ${isRescheduling && attendance && !keepsOriginal ? "line-through opacity-60" : ""}`}>
                                             {attendance ?? "Not marked"}
                                         </span>
-                                        {isRescheduling && attendance && (
+                                        {isRescheduling && attendance && !keepsOriginal && (
                                             <span className="text-[10px] text-purple-600">will be cleared</span>
+                                        )}
+                                        {isRescheduling && keepsOriginal && (
+                                            <span className="text-[10px] text-purple-600">kept on the original session</span>
                                         )}
                                     </div>
                                     <p className="text-[10px] text-gray-400 mt-1">Marked from the Attendance page</p>
@@ -605,6 +638,7 @@ export default function ScheduleSessionForm({ children, allTherapists, sessionTo
                             type="submit"
                             disabled={
                                 isPending ||
+                                !!alreadyRescheduledTo ||
                                 !selectedChildId ||
                                 (mode === "MONTHLY" && (selectedDays.length === 0 || !endDate || endDate < date || endDate > maxEndDate)) ||
                                 (isRecurring && !!preview && preview.every(p => p.skipReason))

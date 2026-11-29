@@ -7,6 +7,7 @@ import AppLayout from "@/components/AppLayout";
 import FeeFilterControls from "./FeeFilterControls";
 import { formatDateToLocal } from "@/lib/utils";
 import PaymentHistoryList from "@/components/fees/PaymentHistoryList";
+import { monthShort } from "@/lib/absent-credit";
 
 export default async function ChildFeePage({
     params,
@@ -77,9 +78,30 @@ export default async function ChildFeePage({
                     <div className="bg-white dark:bg-neutral-900 p-2 md:p-4 rounded-xl shadow-sm border border-gray-100 dark:border-neutral-800">
                         <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">Total Bill</h3>
                         <div className="mt-2 flex items-baseline">
-                            <span className="text-md md:text-3xl font-bold text-gray-900 dark:text-white">₹{summary.totalAssignedFee.toLocaleString()}</span>
+                            <span className="text-md md:text-3xl font-bold text-gray-900 dark:text-white">₹{summary.netBill.toLocaleString()}</span>
                         </div>
+                        {summary.absentCredit > 0 && (
+                            <p className="text-[10px] md:text-xs text-gray-400 mt-1">
+                                ₹{summary.totalAssignedFee.toLocaleString()} − ₹{summary.absentCredit.toLocaleString()} absent credit
+                            </p>
+                        )}
                     </div>
+                    {summary.absentCredit > 0 && (
+                        <div className="bg-white dark:bg-neutral-900 p-2 md:p-4 rounded-xl shadow-sm border border-emerald-100 dark:border-emerald-900/40">
+                            <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">Previous Months Absent Credit</h3>
+                            <div className="mt-2 flex items-baseline">
+                                <span className="text-md md:text-3xl font-bold text-emerald-600">−₹{summary.absentCredit.toLocaleString()}</span>
+                            </div>
+                            <div className="mt-1 flex flex-col gap-0.5">
+                                {summary.absentCreditLines.map((l, i) => (
+                                    <span key={i} className="text-[10px] md:text-xs text-gray-500">
+                                        {monthShort(l.month)} · {l.therapyName} · {l.count} absent × ₹{l.fee.toLocaleString()}
+                                        {l.partial ? ` · part: −₹${l.amount.toLocaleString()} (rest carries forward)` : ""}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     {
                         session.user.role === "ADMIN" && (
                             <div className="bg-white dark:bg-neutral-900 p-2 md:p-4 rounded-xl shadow-sm border border-gray-100 dark:border-neutral-800">

@@ -21,7 +21,16 @@ interface FeeSummaryItem {
     therapyFees: Record<string, number>;
     therapyAmounts?: Record<string, number>;
     therapyMonths?: Record<string, number>;
+    /** Previous-month absent credit deducted from this bill. */
+    absentCredit?: number;
+    absentCreditLines?: { month: string; therapyName: string; count: number; fee: number; amount: number; partial?: boolean }[];
+    /** Total Bill after the absent credit. */
+    netBill?: number;
 }
+
+const shortName = (name: string) => name.split(" ").map(w => w[0]).join("").toUpperCase();
+const monthShort = (month: string) =>
+    new Date(`${month}-01T00:00:00Z`).toLocaleString("en-IN", { month: "short", timeZone: "UTC" });
 
 interface FeesTableProps {
     data: FeeSummaryItem[];
@@ -67,7 +76,8 @@ export default function FeesTable({ data, role }: FeesTableProps) {
                             ) : (
                                 data.map((item, index) => {
                                     // Pending = Total Bill (Assigned) - Paid
-                                    const pending = Number(item.totalAssignedFee) - Number(item.paidFee);
+                                    const netBill = item.netBill ?? item.totalAssignedFee;
+                                    const pending = Number(netBill) - Number(item.paidFee);
                                     return (
                                         <tr key={item.childId} className="hover:bg-gray-50 dark:hover:bg-neutral-800/50 transition-colors group">
                                             <td className="px-3 py-4 w-px whitespace-nowrap text-sm text-gray-500">{index + 1}</td>
@@ -113,11 +123,21 @@ export default function FeesTable({ data, role }: FeesTableProps) {
                                                             </span>
                                                         );
                                                     })}
+                                                    {item.absentCreditLines?.map((l, i) => (
+                                                        <span key={`credit-${i}`} className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap" title={`${l.count} absent ${l.therapyName} session(s) in ${monthShort(l.month)}${l.partial ? " — only part fits this bill, the rest carries forward" : ""}`}>
+                                                            Less {monthShort(l.month)} absent {shortName(l.therapyName)}({l.count}){l.fee}{l.partial ? " (part)" : ""}=−{l.amount.toLocaleString()}
+                                                        </span>
+                                                    ))}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4 text-right">
                                                 <div className="flex flex-col items-end">
-                                                    <span className="text-sm font-semibold text-gray-900 dark:text-white">₹{item.totalAssignedFee.toLocaleString()}</span>
+                                                    <span className="text-sm font-semibold text-gray-900 dark:text-white">₹{netBill.toLocaleString()}</span>
+                                                    {!!item.absentCredit && (
+                                                        <span className="text-[10px] text-gray-400 font-medium whitespace-nowrap">
+                                                            ₹{item.totalAssignedFee.toLocaleString()} − ₹{item.absentCredit.toLocaleString()} absent credit
+                                                        </span>
+                                                    )}
                                                     {/* <span className="text-[10px] text-gray-400 font-medium">
                                                         {item.present + item.absent} total ({Object.entries(item.assignedTherapyBreakdown).map(([k, v]) => `${k}=${v}`).join(", ")})
                                                     </span> */}

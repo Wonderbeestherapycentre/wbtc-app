@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, like, type SQL } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, like, type SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "./db";
 import {
@@ -86,6 +86,14 @@ export async function getSessionsDeleteBlocker(sessionIds: string[]) {
         return sessionIds.length > 1
             ? `Cannot delete: ${completed} of the selected sessions ${completed > 1 ? "are" : "is"} completed. Unselect ${completed > 1 ? "them" : "it"} first.`
             : "Cannot delete a completed session.";
+    }
+    // An original that was rescheduled keeps the billing; deleting it would make the
+    // new (unbilled) session lose its link. Delete the new session first.
+    const rescheduled = await countRows(sessions, and(inArray(sessions.id, sessionIds), isNotNull(sessions.rescheduleTo))!);
+    if (rescheduled > 0) {
+        return sessionIds.length > 1
+            ? `Cannot delete: ${rescheduled} of the selected sessions ${rescheduled > 1 ? "were" : "was"} rescheduled to another date. Delete the new session${rescheduled > 1 ? "s" : ""} first or unselect ${rescheduled > 1 ? "them" : "it"}.`
+            : "Cannot delete: this session was rescheduled to another date. Delete the new session first.";
     }
     return blockMessage(sessionIds.length > 1 ? "selection" : "session", [
         { label: "session note(s)", table: sessionNotes, where: inArray(sessionNotes.sessionId, sessionIds) },

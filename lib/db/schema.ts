@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, integer, decimal, pgEnum, date, uniqueIndex, index, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, uuid, integer, decimal, pgEnum, date, uniqueIndex, index, boolean, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
 // 1. Enums
@@ -72,6 +72,11 @@ export const sessions = pgTable("sessions", {
     durationMinutes: integer("duration_minutes").default(45),
     status: sessionStatusEnum("status").default("SCHEDULED"),
     attendance: attendanceStatusEnum("attendance"), // PRESENT, ABSENT, EXCUSED
+    // Reschedule links (drizzle/0007): the original keeps its date and points to the new
+    // session via rescheduleTo; the new session points back via rescheduleFrom.
+    // Sessions with rescheduleFrom set are NOT billed (the original is billed).
+    rescheduleFrom: uuid("reschedule_from").references((): AnyPgColumn => sessions.id, { onDelete: "set null" }),
+    rescheduleTo: uuid("reschedule_to").references((): AnyPgColumn => sessions.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

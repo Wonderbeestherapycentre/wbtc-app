@@ -22,6 +22,8 @@ interface Session {
     durationMinutes: number | null;
     status: "SCHEDULED" | "COMPLETED" | "CANCELLED" | "RESCHEDULED" | null;
     attendance?: "PRESENT" | "ABSENT" | "EXCUSED" | null;
+    rescheduleFrom?: string | null;
+    rescheduleTo?: string | null;
     child: { id: string; name: string };
     therapist: { id: string; name: string };
     therapy: { id: string; name: string };
@@ -231,10 +233,17 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
         return layouts;
     };
 
+    // Completed sessions and originals that were rescheduled are final (no edit/delete).
+    const isLocked = (s: Session) => s.status === "COMPLETED" || !!s.rescheduleTo;
+
     const handleEditSession = (session: Session) => {
         if (currentUserRole === "PARENT") return;
         if (session.status === "COMPLETED") {
             toast.info("Completed sessions can't be edited.");
+            return;
+        }
+        if (session.rescheduleTo) {
+            toast.info("This session was rescheduled. Edit the new session instead.");
             return;
         }
         router.push(`/schedule/session/${session.id}`);
@@ -323,6 +332,13 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isBulkEnabled, filterTherapistId, filterChildId, currentDate, view, sessions, listFrom, listTo]);
 
+    // Reschedule links: session id → its date (for "From 26 Nov" / "To 30 Nov").
+    const sessionDateById = new Map(sessions.map(s => [s.id, new Date(s.date)]));
+    const linkLabel = (id?: string | null) => {
+        const d = id ? sessionDateById.get(id) : undefined;
+        return d ? format(d, "d MMM") : "another date";
+    };
+
     // ---- List (TABLE) view: newest first, paginated on the client ----
     const tableItems = [
         ...filteredSessions.map(s => ({ type: 'session' as const, data: s as any, date: new Date(s.date) })),
@@ -338,7 +354,7 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
     const pagedTableItems = tableItems.slice(tablePageStart, tablePageStart + TABLE_PAGE_SIZE);
     // Selectable (bulk delete) = sessions on this page that are not completed.
     const pagedSessionIds = pagedTableItems
-        .filter(i => i.type === 'session' && i.data.status !== "COMPLETED")
+        .filter(i => i.type === 'session' && !isLocked(i.data))
         .map(i => i.data.id as string);
 
     // Back to page 1 when the filters or view change (not after an edit/delete refresh,
@@ -590,12 +606,12 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                                 return (
                                                     <tr
                                                         key={session.id}
-                                                        onClick={() => currentUserRole == "ADMIN" && session.status !== "COMPLETED" && handleEditSession(session)}
-                                                        className={`group transition-all hover:bg-blue-50/30 dark:hover:bg-blue-900/10 ${currentUserRole === "ADMIN" && session.status !== "COMPLETED" ? "cursor-pointer" : ""} ${selectedIds.has(session.id) ? "bg-blue-50/50 dark:bg-blue-900/20" : ""}`}
+                                                        onClick={() => currentUserRole == "ADMIN" && !isLocked(session) && handleEditSession(session)}
+                                                        className={`group transition-all hover:bg-blue-50/30 dark:hover:bg-blue-900/10 ${currentUserRole === "ADMIN" && !isLocked(session) ? "cursor-pointer" : ""} ${selectedIds.has(session.id) ? "bg-blue-50/50 dark:bg-blue-900/20" : ""}`}
                                                     >
                                                         {currentUserRole === "ADMIN" && (
                                                             <td className="py-4 px-3 w-px whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                                                                {session.status !== "COMPLETED" && (
+                                                                {!isLocked(session) && (
                                                                 <input
                                                                     type="checkbox"
                                                                     aria-label={`Select session for ${session.child.name}`}
@@ -654,12 +670,22 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                                                         {session.status || "SCHEDULED"}
                                                                     </span>
                                                                 )}
+                                                                {session.rescheduleTo && (
+                                                                    <span className="text-[10px] font-semibold text-purple-600 dark:text-purple-400 whitespace-nowrap">
+                                                                        → Rescheduled to {linkLabel(session.rescheduleTo)}
+                                                                    </span>
+                                                                )}
+                                                                {session.rescheduleFrom && (
+                                                                    <span className="text-[10px] font-semibold text-purple-600 dark:text-purple-400 whitespace-nowrap">
+                                                                        ← From {linkLabel(session.rescheduleFrom)}
+                                                                    </span>
+                                                                )}
                                                             </div>
                                                         </td>
                                                         {currentUserRole == "ADMIN" && (
                                                             <td className="py-4 px-6 text-right">
-                                                                {/* Completed sessions are final: no edit/delete. */}
-                                                                {session.status !== "COMPLETED" && (
+                                                                {/* Completed / rescheduled-away sessions are final: no edit/delete. */}
+                                                                {!isLocked(session) && (
                                                                 <div className="flex items-center justify-end gap-2">
                                                                     <button
                                                                         onClick={(e) => {

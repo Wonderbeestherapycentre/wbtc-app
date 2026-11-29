@@ -60,7 +60,7 @@ export default async function ParentDashboard() {
     const activeGoals = goals.filter((g: any) => g.status !== "ACHIEVED").length;
 
     const totalDue = feeSummary.reduce((acc: number, item: any) =>
-        acc + (item.totalAssignedFee - item.paidFee), 0);
+        acc + ((item.netBill ?? item.totalAssignedFee) - item.paidFee), 0);
 
     return (
         <AppLayout role="PARENT" familyChildren={children} user={session?.user}>

@@ -537,10 +537,11 @@ export async function updateSession(id: string, formData: FormData) {
         // Completed sessions are final and cannot be edited.
         const existing = await db.query.sessions.findFirst({
             where: eq(sessions.id, id),
-            columns: { status: true, date: true, attendance: true },
+            columns: { status: true, date: true, attendance: true, rescheduleTo: true },
         });
         if (!existing) return { message: "Session not found" };
         if (existing.status === "COMPLETED") return { message: "Cannot edit a completed session." };
+        if (existing.rescheduleTo) return { message: "This session was rescheduled. Edit the new session instead." };
 
         // Parse FormData - now receiving date and time separately
         const dateStr = formData.get("date") as string;
@@ -590,9 +591,38 @@ export async function updateSession(id: string, formData: FormData) {
         if (validated.durationMinutes) updateData.durationMinutes = validated.durationMinutes;
         if (validated.status) updateData.status = validated.status;
 
-        // Moving a session to a new date/time = reschedule: status becomes RESCHEDULED and
-        // attendance marked for the old slot (e.g. ABSENT) no longer applies, so it is cleared.
         const isRescheduled = !!dateObj && dateObj.getTime() !== new Date(existing.date).getTime();
+
+        if (isRescheduled && existing.rescheduleTo) {
+            return { message: "This session was already rescheduled. Edit the new session instead." };
+        }
+
+        // Reschedule of a missed session (Absent / Excused): keep the original on its date as a
+        // record and create a new linked session on the new date. The original stays billed;
+        // the new one (rescheduleFrom set) is not billed.
+        if (isRescheduled && (existing.attendance === "ABSENT" || existing.attendance === "EXCUSED")) {
+            const newId = crypto.randomUUID();
+            await db.batch([
+                db.insert(sessions).values({
+                    id: newId,
+                    childId: updateData.childId,
+                    therapistId: updateData.therapistId,
+                    therapyId: updateData.therapyId,
+                    date: dateObj!,
+                    durationMinutes: updateData.durationMinutes,
+                    status: "RESCHEDULED",
+                    rescheduleFrom: id,
+                }),
+                db.update(sessions).set({ rescheduleTo: newId }).where(eq(sessions.id, id)),
+            ]);
+            revalidatePath("/schedule");
+            revalidatePath("/attendance");
+            revalidatePath("/fees");
+            return { message: "Session rescheduled and updated" };
+        }
+
+        // Not yet attended: just move it. Status becomes RESCHEDULED and any attendance
+        // marked for the old slot no longer applies, so it is cleared.
         if (isRescheduled) {
             updateData.status = "RESCHEDULED";
             if (existing.attendance) updateData.attendance = null;

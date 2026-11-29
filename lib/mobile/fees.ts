@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { children, childTherapies, payments, sessions } from "@/lib/db/schema";
 import type { MobileUser } from "./auth";
 import { todayIST, wallDayEnd, wallDayStart } from "./data";
+import { getAbsentCreditLedger, getAbsentCredits } from "@/lib/absent-credit";
 
 /**
  * Parent fee report for one month — same rules as the website's
@@ -37,7 +38,7 @@ export async function getParentFees(user: MobileUser, month = todayIST().slice(0
     const kidIds = kids.map((k) => k.id);
     if (kidIds.length === 0) return { month, totalDue: 0, totalPaid: 0, totalBilled: 0, children: [] };
 
-    const [sessionRows, paymentRows, customFees] = await Promise.all([
+    const [sessionRows, paymentRows, customFees, credits] = await Promise.all([
         db.query.sessions.findMany({
             where: and(
                 inArray(sessions.childId, kidIds),
@@ -55,9 +56,13 @@ export async function getParentFees(user: MobileUser, month = todayIST().slice(0
             orderBy: [desc(payments.date)],
         }),
         db.query.childTherapies.findMany({ where: inArray(childTherapies.childId, kidIds) }),
+        // Previous month's absent sessions are deducted from this month's bill.
+        getAbsentCredits(kidIds, from, to),
     ]);
 
     const report = kids.map((kid) => {
+        const credit = credits.get(kid.id);
+        const absentCredit = credit?.total ?? 0;
         const feeFor = (therapyId: string, defaultCharge: string | null) => {
             const custom = customFees.find((c) => c.childId === kid.id && c.therapyId === therapyId);
             return Number(custom?.feePerSession ?? defaultCharge ?? 0);
@@ -76,8 +81,10 @@ export async function getParentFees(user: MobileUser, month = todayIST().slice(0
                 const perSession = feeFor(s.therapyId, s.therapy.chargePerSession);
                 const monthly = s.therapy.paymentType === "MONTH";
                 const key = `${s.therapyId}|${wall.slice(0, 7)}`;
+                // Rescheduled sessions (replacing a missed one) are not billed; the original is.
+                const billable = !s.rescheduleFrom;
 
-                if (!monthly || !billedMonths.has(key)) {
+                if (billable && (!monthly || !billedMonths.has(key))) {
                     billedMonths.add(key);
                     billed += perSession;
                 }
@@ -85,7 +92,7 @@ export async function getParentFees(user: MobileUser, month = todayIST().slice(0
                 let fee = 0;
                 if (s.attendance === "PRESENT") {
                     counts.present++;
-                    if (!monthly || !attendedMonths.has(key)) {
+                    if (billable && (!monthly || !attendedMonths.has(key))) {
                         attendedMonths.add(key);
                         fee = perSession;
                         attendedFee += fee;
@@ -119,9 +126,21 @@ export async function getParentFees(user: MobileUser, month = todayIST().slice(0
                 totalSessions: kidSessions.length,
                 ...counts,
                 billed,
+                /** Previous month's absent sessions deducted from this bill. */
+                absentCredit,
+                absentCreditLines: (credit?.lines ?? []).map((l) => ({
+                    month: l.month,
+                    therapy: l.therapyName,
+                    count: l.count,
+                    fee: l.fee,
+                    amount: l.amount,
+                    partial: l.partial,
+                })),
+                /** Bill after the absent credit. */
+                netBilled: billed - absentCredit,
                 attendedFee,
                 paid,
-                pending: billed - paid,
+                pending: billed - absentCredit - paid,
             },
             sessions: kidSessions,
             payments: kidPayments,
@@ -131,6 +150,7 @@ export async function getParentFees(user: MobileUser, month = todayIST().slice(0
     return {
         month,
         totalBilled: report.reduce((s, r) => s + r.summary.billed, 0),
+        totalAbsentCredit: report.reduce((s, r) => s + r.summary.absentCredit, 0),
         totalPaid: report.reduce((s, r) => s + r.summary.paid, 0),
         totalDue: report.reduce((s, r) => s + r.summary.pending, 0),
         children: report,
@@ -165,7 +185,7 @@ export async function getParentOutstanding(user: MobileUser) {
     const [sessionRows, paymentRows, customFees] = await Promise.all([
         db.query.sessions.findMany({
             where: and(inArray(sessions.childId, kidIds), lte(sessions.date, wallDayEnd(to))),
-            columns: { id: true, childId: true, therapyId: true, date: true, attendance: true },
+            columns: { id: true, childId: true, therapyId: true, date: true, attendance: true, rescheduleFrom: true, rescheduleTo: true },
             with: { therapy: { columns: { chargePerSession: true, paymentType: true } } },
         }),
         db.query.payments.findMany({
@@ -174,11 +194,14 @@ export async function getParentOutstanding(user: MobileUser) {
         }),
         db.query.childTherapies.findMany({ where: inArray(childTherapies.childId, kidIds) }),
     ]);
+    const ledger = await getAbsentCreditLedger(kidIds, currentMonth);
 
     const report = kids.map((kid) => {
         type MonthRow = {
             month: string;
             billed: number;
+            /** Previous month's absent sessions deducted from this month's bill. */
+            absentCredit: number;
             paid: number;
             due: number;
             sessions: number;
@@ -189,7 +212,7 @@ export async function getParentOutstanding(user: MobileUser) {
         const row = (month: string) => {
             let r = months.get(month);
             if (!r) {
-                r = { month, billed: 0, paid: 0, due: 0, sessions: 0, present: 0, absent: 0 };
+                r = { month, billed: 0, absentCredit: 0, paid: 0, due: 0, sessions: 0, present: 0, absent: 0 };
                 months.set(month, r);
             }
             return r;
@@ -204,6 +227,7 @@ export async function getParentOutstanding(user: MobileUser) {
             if (s.attendance === "PRESENT") r.present++;
             else if (s.attendance === "ABSENT") r.absent++;
 
+            if (s.rescheduleFrom) continue; // rescheduled sessions are not billed (the original is)
             const custom = customFees.find((c) => c.childId === kid.id && c.therapyId === s.therapyId);
             const perSession = Number(custom?.feePerSession ?? s.therapy.chargePerSession ?? 0);
             const key = `${s.therapyId}|${month}`;
@@ -212,6 +236,9 @@ export async function getParentOutstanding(user: MobileUser) {
                 r.billed += perSession;
             }
         }
+
+        // Absent credit applied per month (carried forward until used — lib/absent-credit.ts).
+        for (const [month, c] of ledger.get(kid.id) ?? []) row(month).absentCredit += c.total;
 
         let pool = 0;
         for (const p of paymentRows) {
@@ -224,11 +251,16 @@ export async function getParentOutstanding(user: MobileUser) {
         // Settle the oldest months first.
         const ordered = [...months.values()].sort((a, b) => a.month.localeCompare(b.month));
         for (const r of ordered) {
-            const applied = Math.min(Math.max(pool, 0), r.billed);
+            // Bill after the previous month's absent credit; extra credit carries forward like a payment.
+            const net = r.billed - r.absentCredit;
+            if (net < 0) pool += -net;
+            const owed = Math.max(net, 0);
+            const applied = Math.min(Math.max(pool, 0), owed);
             pool -= applied;
             r.billed = round2(r.billed);
+            r.absentCredit = round2(r.absentCredit);
             r.paid = round2(r.paid);
-            r.due = round2(r.billed - applied);
+            r.due = round2(owed - applied);
         }
 
         const previous = ordered.filter((r) => r.month < currentMonth);
