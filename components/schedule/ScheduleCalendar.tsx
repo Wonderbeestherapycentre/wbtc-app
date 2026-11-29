@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
     format, startOfWeek, addDays, isSameDay, addWeeks, subWeeks,
     startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth,
-    addMonths, subMonths, isToday, startOfDay, addHours, differenceInMinutes, getHours, setHours
+    addMonths, subMonths, isToday, startOfDay, addHours, differenceInMinutes, getHours, setHours,
+    endOfDay
 } from "date-fns";
 import { ChevronLeft, ChevronRight, Plus, MapPin, User, Baby, Clock, Filter, Calendar as CalendarIcon, LayoutList, CalendarDays, Table as TableIcon, Trash2 } from "lucide-react";
 import { deleteSession, deleteSessions } from "@/lib/actions";
@@ -32,6 +33,8 @@ interface ScheduleCalendarProps {
     currentUserRole: "ADMIN" | "THERAPIST" | "PARENT";
     userId: string;
     holidays: any[];
+    /** "YYYY-MM" whose sessions the server loaded (besides the default window). */
+    loadedMonth: string;
 }
 
 
@@ -39,9 +42,26 @@ const START_HOUR = 8.26;
 const END_HOUR = 21.10;
 const SLOT_MINUTES = 60; // 45-minute intervals
 const SLOT_HEIGHT = 48; // px per 45-minute slot
+const TABLE_PAGE_SIZE = 20; // rows per page in the List view
+
+/** "YYYY-MM-DD" (date input value) → local Date at midnight. */
+const parseInputDate = (value: string) => new Date(`${value}T00:00:00`);
+
+/** Page buttons like 1 … 4 5 6 … 12 (always first, last, and neighbours of current). */
+function getPageNumbers(current: number, total: number): (number | "…")[] {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages: (number | "…")[] = [1];
+    const from = Math.max(2, current - 1);
+    const to = Math.min(total - 1, current + 1);
+    if (from > 2) pages.push("…");
+    for (let p = from; p <= to; p++) pages.push(p);
+    if (to < total - 1) pages.push("…");
+    pages.push(total);
+    return pages;
+}
 
 
-export default function ScheduleCalendar({ sessions, childrenData, allTherapists, currentUserRole, userId, holidays }: ScheduleCalendarProps & { holidays: any[] }) {
+export default function ScheduleCalendar({ sessions, childrenData, allTherapists, currentUserRole, userId, holidays, loadedMonth }: ScheduleCalendarProps & { holidays: any[] }) {
     // existing code ...
     // In MONTH view, after sessions list, add holiday display
     // Inside monthDays.map loop, after sessionsForDay rendering, add:
@@ -53,7 +73,22 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
     const router = useRouter();
 
     const [view, setView] = useState<"DAY" | "WEEK" | "MONTH" | "TABLE">("TABLE");
-    const [currentDate, setCurrentDate] = useState(new Date());
+    const [currentDate, setCurrentDate] = useState(() => {
+        const today = new Date();
+        // Reopened with ?month=… → start on that month.
+        return format(today, "yyyy-MM") === loadedMonth ? today : new Date(`${loadedMonth}-01T00:00:00`);
+    });
+    const [isLoadingRange, startRangeTransition] = useTransition();
+
+    // The server only loads sessions around today plus `loadedMonth`. When the user moves
+    // to another month, ask the server for that month (state here is kept across the reload).
+    const visibleMonth = format(currentDate, "yyyy-MM");
+    useEffect(() => {
+        if (visibleMonth === loadedMonth) return;
+        startRangeTransition(() => {
+            router.replace(`/schedule?month=${visibleMonth}`, { scroll: false });
+        });
+    }, [visibleMonth, loadedMonth, router]);
     // Auto-filter to logged-in therapist if role is THERAPIST
     const [filterTherapistId, setFilterTherapistId] = useState(currentUserRole === "THERAPIST" ? userId : "");
     const [filterChildId, setFilterChildId] = useState("");
@@ -100,14 +135,19 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
         else setCurrentDate(subMonths(currentDate, 1));
     };
 
+    // List view From/To dates ("YYYY-MM-DD"; empty = no limit).
+    // Therapists start on today only (their previous fixed behaviour); others see everything.
+    const todayInput = format(new Date(), "yyyy-MM-dd");
+    const [listFrom, setListFrom] = useState(currentUserRole === "THERAPIST" ? todayInput : "");
+    const [listTo, setListTo] = useState(currentUserRole === "THERAPIST" ? todayInput : "");
+    const inListRange = (date: Date) =>
+        (!listFrom || date >= startOfDay(parseInputDate(listFrom))) &&
+        (!listTo || date <= endOfDay(parseInputDate(listTo)));
+
     const filteredSessions = sessions.filter(session => {
         const matchesTherapist = !filterTherapistId || session.therapist.id === filterTherapistId;
         const matchesChild = !filterChildId || session.child.id === filterChildId;
-
-        // If therapist is logged in and viewing as a list, only show current date
-        const matchesDate = (currentUserRole === "THERAPIST" && view === "TABLE")
-            ? isSameDay(new Date(session.date), currentDate)
-            : true;
+        const matchesDate = view === "TABLE" ? inListRange(new Date(session.date)) : true;
 
         return matchesTherapist && matchesChild && matchesDate;
     });
@@ -272,7 +312,28 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
             return changed ? next : prev;
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isBulkEnabled, filterTherapistId, filterChildId, currentDate, view, sessions]);
+    }, [isBulkEnabled, filterTherapistId, filterChildId, currentDate, view, sessions, listFrom, listTo]);
+
+    // ---- List (TABLE) view: newest first, paginated on the client ----
+    const tableItems = [
+        ...filteredSessions.map(s => ({ type: 'session' as const, data: s as any, date: new Date(s.date) })),
+        ...holidays
+            .map(h => ({ type: 'holiday' as const, data: h, date: new Date(`${String(h.date).slice(0, 10)}T00:00:00`) }))
+            .filter(h => inListRange(h.date))
+    ].sort((a, b) => b.date.getTime() - a.date.getTime()); // Newest first (LIFO)
+
+    const [tablePage, setTablePage] = useState(1);
+    const tableTotalPages = Math.max(1, Math.ceil(tableItems.length / TABLE_PAGE_SIZE));
+    const safeTablePage = Math.min(tablePage, tableTotalPages);
+    const tablePageStart = (safeTablePage - 1) * TABLE_PAGE_SIZE;
+    const pagedTableItems = tableItems.slice(tablePageStart, tablePageStart + TABLE_PAGE_SIZE);
+    const pagedSessionIds = pagedTableItems.filter(i => i.type === 'session').map(i => i.data.id as string);
+
+    // Back to page 1 when the filters or view change (not after an edit/delete refresh,
+    // so the user stays on the page they were working on; safeTablePage clamps it).
+    useEffect(() => {
+        setTablePage(1);
+    }, [filterTherapistId, filterChildId, view, listFrom, listTo]);
 
     return (
         <div className="space-y-6">
@@ -321,21 +382,56 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                     </div>
 
 
-                    <div className={`flex items-center bg-gray-100 dark:bg-neutral-800 rounded-xl p-1 hidden md:flex ${view === "TABLE" ? "opacity-50 pointer-events-none" : ""}`}>
+                    {view === "TABLE" ? (
+                    <div className="flex flex-wrap items-center gap-2 bg-gray-100 dark:bg-neutral-800 rounded-xl px-3 py-1.5" role="group" aria-label="List date range">
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-gray-500">
+                            From
+                            <input
+                                type="date"
+                                value={listFrom}
+                                max={listTo || undefined}
+                                onChange={(e) => setListFrom(e.target.value)}
+                                className="px-2 py-1 rounded-lg border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                            />
+                        </label>
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-gray-500">
+                            To
+                            <input
+                                type="date"
+                                value={listTo}
+                                min={listFrom || undefined}
+                                onChange={(e) => setListTo(e.target.value)}
+                                className="px-2 py-1 rounded-lg border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                            />
+                        </label>
+                        {(listFrom || listTo) && (
+                            <button
+                                onClick={() => { setListFrom(""); setListTo(""); }}
+                                className="text-xs font-bold text-blue-600 hover:text-blue-700 px-1"
+                            >
+                                Clear
+                            </button>
+                        )}
+                    </div>
+                    ) : (
+                    <div className="flex items-center bg-gray-100 dark:bg-neutral-800 rounded-xl p-1 hidden md:flex">
                         <button onClick={prevRange} className="p-1.5 hover:bg-white dark:hover:bg-neutral-700 rounded-lg transition-all">
                             <ChevronLeft className="w-4 h-4 text-gray-600 dark:text-gray-300" />
                         </button>
-                        <span className="px-3 text-sm font-bold min-w-[140px] text-center">
+                        <span className={`px-3 text-sm font-bold min-w-[140px] text-center transition-opacity ${isLoadingRange ? "opacity-50" : ""}`}>
                             {format(currentDate, view === "MONTH" ? "MMMM yyyy" : view === "WEEK" ? "'Week of' MMM d" : "EEEE, MMM d")}
                         </span>
                         <button onClick={nextRange} className="p-1.5 hover:bg-white dark:hover:bg-neutral-700 rounded-lg transition-all">
                             <ChevronRight className="w-4 h-4 text-gray-600 dark:text-gray-300" />
                         </button>
                     </div>
+                    )}
 
+                    {view !== "TABLE" && (
                     <button onClick={() => setCurrentDate(new Date())} className="hidden md:block text-xs font-bold text-blue-600 px-4 py-2 bg-blue-50 dark:bg-blue-900/20 rounded-xl hover:bg-blue-100 transition-all">
                         Today
                     </button>
+                    )}
                     {currentUserRole === "ADMIN" && (
                         <Link href="/schedule/session" className=" flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl shadow-lg shadow-blue-500/25 transition-all font-bold text-xs">
                             <Plus className="w-4 h-4" />
@@ -414,10 +510,10 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                             <th className="py-4 px-3 w-px whitespace-nowrap">
                                                 <input
                                                     type="checkbox"
-                                                    aria-label="Select all sessions"
+                                                    aria-label="Select all sessions on this page"
                                                     className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                                                    checked={filteredSessions.length > 0 && filteredSessions.every(s => selectedIds.has(s.id))}
-                                                    onChange={() => toggleSelectAll(filteredSessions.map(s => s.id))}
+                                                    checked={pagedSessionIds.length > 0 && pagedSessionIds.every(id => selectedIds.has(id))}
+                                                    onChange={() => toggleSelectAll(pagedSessionIds)}
                                                 />
                                             </th>
                                         )}
@@ -437,19 +533,16 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-50 dark:divide-neutral-800/50">
-                                    {filteredSessions.length === 0 && holidays.length === 0 ? (
+                                    {tableItems.length === 0 ? (
                                         <tr>
                                             <td colSpan={currentUserRole === "ADMIN" ? 8 : 5} className="py-12 text-center text-gray-400 text-sm">
                                                 No sessions or holidays found for the selected filters.
                                             </td>
                                         </tr>
                                     ) : (
-                                        [
-                                            ...filteredSessions.map(s => ({ type: 'session', data: s, date: new Date(s.date) })),
-                                            ...holidays.map(h => ({ type: 'holiday', data: h, date: new Date(h.date) }))
-                                        ]
-                                            .sort((a, b) => a.date.getTime() - b.date.getTime())
-                                            .map((item, index) => {
+                                        pagedTableItems
+                                            .map((item, pageIndex) => {
+                                                const index = tablePageStart + pageIndex;
                                                 if (item.type === 'holiday') {
                                                     const holiday = item.data;
                                                     return (
@@ -572,6 +665,51 @@ export default function ScheduleCalendar({ sessions, childrenData, allTherapists
                                 </tbody>
                             </table>
                         </div>
+
+                        {tableItems.length > 0 && (
+                            <div className="mt-auto flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-4 border-t border-gray-100 dark:border-neutral-800">
+                                <span className="text-xs font-medium text-gray-500">
+                                    Showing {tablePageStart + 1}–{tablePageStart + pagedTableItems.length} of {tableItems.length}
+                                </span>
+                                {tableTotalPages > 1 && (
+                                    <div className="flex items-center gap-1">
+                                        <button
+                                            onClick={() => setTablePage(safeTablePage - 1)}
+                                            disabled={safeTablePage <= 1}
+                                            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                            aria-label="Previous page"
+                                        >
+                                            <ChevronLeft className="w-4 h-4" />
+                                        </button>
+                                        {getPageNumbers(safeTablePage, tableTotalPages).map((p, i) =>
+                                            p === "…" ? (
+                                                <span key={`gap-${i}`} className="px-2 text-xs text-gray-400">…</span>
+                                            ) : (
+                                                <button
+                                                    key={p}
+                                                    onClick={() => setTablePage(p)}
+                                                    className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-bold transition-colors ${p === safeTablePage
+                                                        ? "bg-blue-600 text-white"
+                                                        : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800"
+                                                        }`}
+                                                    aria-current={p === safeTablePage ? "page" : undefined}
+                                                >
+                                                    {p}
+                                                </button>
+                                            )
+                                        )}
+                                        <button
+                                            onClick={() => setTablePage(safeTablePage + 1)}
+                                            disabled={safeTablePage >= tableTotalPages}
+                                            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                            aria-label="Next page"
+                                        >
+                                            <ChevronRight className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                 ) : view === "MONTH" ? (
                     /* Existing MONTH View */

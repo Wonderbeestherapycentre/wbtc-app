@@ -3,20 +3,35 @@ import { auth } from "@/auth";
 import { fetchSessions, fetchChildren, fetchTherapists, fetchHolidays } from "@/lib/data";
 import Link from "next/link";
 import ScheduleCalendar from "@/components/schedule/ScheduleCalendar";
+import { addDays, format, startOfMonth, startOfWeek } from "date-fns";
 
-export default async function SchedulePage() {
+export default async function SchedulePage({
+    searchParams,
+}: {
+    searchParams: Promise<{ month?: string }>;
+}) {
     const session = await auth();
     const currentUserRole = (session?.user?.role as "ADMIN" | "THERAPIST" | "PARENT") || "PARENT";
     const userId = session?.user?.id || "";
+    const { month } = await searchParams;
 
     // Fetch data for the scheduling modal
     const children = await fetchChildren();
     const therapists = await fetchTherapists();
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - 30);
-    const endDate = new Date();
+    // All past sessions (the List view is paginated, newest first) up to 90 days ahead.
+    const startDate: Date | undefined = undefined;
+    let endDate = new Date();
     endDate.setDate(endDate.getDate() + 90);
+
+    // ?month=YYYY-MM (set when navigating the calendar) extends the end so future
+    // months beyond 90 days show their sessions too.
+    const validMonth = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined;
+    if (validMonth) {
+        const gridStart = addDays(startOfWeek(startOfMonth(new Date(`${validMonth}-01T00:00:00`)), { weekStartsOn: 1 }), -1);
+        const gridEnd = addDays(gridStart, 44);
+        if (gridEnd > endDate) endDate = gridEnd;
+    }
 
     const sessions = await fetchSessions(startDate, endDate);
     const holidays = await fetchHolidays(startDate, endDate);
@@ -45,6 +60,7 @@ export default async function SchedulePage() {
                     currentUserRole={currentUserRole}
                     userId={userId}
                     holidays={holidays as any}
+                    loadedMonth={validMonth ?? format(new Date(), "yyyy-MM")}
                 />
             </div>
         </AppLayout>

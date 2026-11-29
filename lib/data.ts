@@ -286,7 +286,8 @@ export async function fetchSessions(startDate?: Date, endDate?: Date, therapistI
         where: and(...conditions),
         with: {
             child: true,
-            therapist: true,
+            // Never send password hashes to pages (this data reaches client components).
+            therapist: { columns: { passwordHash: false } },
             therapy: true
         },
         orderBy: [asc(sessions.date)]
