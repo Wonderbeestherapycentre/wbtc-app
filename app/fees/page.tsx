@@ -42,6 +42,8 @@ export default async function FeesPage(props: { searchParams: Promise<{ startDat
     const grandTotal = summaryData.reduce((acc: number, curr: any) => acc + (curr.netBill ?? curr.totalAssignedFee), 0);
     const totalPaid = summaryData.reduce((acc: number, curr: any) => acc + curr.paidFee, 0);
     const totalPending = grandTotal - totalPaid;
+    // Bills from months before the period (already inside grandTotal).
+    const totalPrevious = summaryData.reduce((acc: number, curr: any) => acc + (curr.previousDues?.billed ?? 0), 0);
     const grandBreakdown = summaryData.reduce((acc: Record<string, number>, curr: any) => {
         Object.entries(curr.assignedTherapyBreakdown || {}).forEach(([k, v]) => {
             acc[k] = (acc[k] || 0) + (v as number);
@@ -70,6 +72,11 @@ export default async function FeesPage(props: { searchParams: Promise<{ startDat
                         <div className="px-4 py-2 bg-gray-50 dark:bg-neutral-800 rounded-xl border border-gray-100 dark:border-neutral-700">
                             <span className="text-[10px] text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider block">Total Bill</span>
                             <p className="text-lg font-bold text-gray-700 dark:text-gray-300">₹{grandTotal.toLocaleString()}</p>
+                            {totalPrevious > 0 && (
+                                <span className="text-[10px] text-gray-500 dark:text-gray-400 font-medium block">
+                                    incl. ₹{totalPrevious.toLocaleString()} previous months
+                                </span>
+                            )}
                         </div>
                         <div className="px-4 py-2 bg-emerald-50 dark:bg-emerald-900/20 rounded-xl border border-emerald-100 dark:border-emerald-800">
                             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider block">Total Paid</span>

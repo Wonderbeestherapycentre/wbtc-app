@@ -6,6 +6,7 @@ import { auth } from "@/auth";
 import { convertUTCToIST } from "./utils/timezone";
 import { formatDateToLocal } from "./utils";
 import { getAbsentCredits, type AbsentCredit } from "./absent-credit";
+import { EMPTY_PREVIOUS_DUES, getPreviousDues, type PreviousDues } from "./previous-dues";
 
 // Fetch holidays within optional date range
 export async function fetchHolidays(startDate?: Date, endDate?: Date) {
@@ -1045,6 +1046,16 @@ export async function fetchChildFeeDetails(
         : undefined;
     const absentCredit = credit?.total ?? 0;
 
+    // Unpaid dues (or advance) carried from months before the period — lib/previous-dues.ts.
+    // Payments aren't tied to a therapy, so this only applies to the all-therapies view.
+    const previousDues: PreviousDues = filters?.startDate && (!filters.therapyId || filters.therapyId === "ALL")
+        ? (await getPreviousDues([childId], filters.startDate)).get(childId) ?? EMPTY_PREVIOUS_DUES
+        : EMPTY_PREVIOUS_DUES;
+    const periodBill = totalAssignedFee - absentCredit;
+    // Everything up to the end date (same totals whatever the start date).
+    const netBill = periodBill + previousDues.billed;
+    const totalPaid = paidAmount + previousDues.paid;
+
     return {
         child,
         summary: {
@@ -1056,9 +1067,16 @@ export async function fetchChildFeeDetails(
             totalAssignedFee, // Total Bill Fee (before absent credit)
             absentCredit,
             absentCreditLines: credit?.lines ?? [],
-            netBill: totalAssignedFee - absentCredit,
-            paidFee: paidAmount,
-            pendingFees: totalAssignedFee - absentCredit - paidAmount,
+            /** This period's bill after the absent credit. */
+            periodBill,
+            previousDues,
+            /** Total Bill = this period's bill + everything billed before it. */
+            netBill,
+            /** Paid = payments in the period + everything paid before it. */
+            paidFee: totalPaid,
+            /** Payments made within the period (the payment list below). */
+            periodPaid: paidAmount,
+            pendingFees: netBill - totalPaid,
             therapyFees,
             assignedTherapyBreakdown
         },
@@ -1340,24 +1358,43 @@ export async function fetchChildrenFeeSummary(startDate?: Date, endDate?: Date, 
         )
         : new Map<string, AbsentCredit>();
 
+    // Unpaid dues (or advance) carried from months before the period — lib/previous-dues.ts.
+    // Payments aren't tied to a therapy, so this only applies to the all-therapies view.
+    const allTherapies = !therapyId || therapyId === "ALL";
+    const previous = startDate && allTherapies
+        ? await getPreviousDues(allChildren.map(c => c.id), startDate)
+        : new Map<string, PreviousDues>();
+
     // Convert to array
     const report = Array.from(fullSummaryMap.values()).map(item => {
         const credit = credits.get(item.childId);
         const absentCredit = credit?.total ?? 0;
+        const previousDues = previous.get(item.childId) ?? EMPTY_PREVIOUS_DUES;
+        const periodBill = item.totalAssignedFee - absentCredit;
         return {
             ...item,
             therapistNames: Array.from(item.therapistNames).join(", "),
             absentCredit,
             absentCreditLines: credit?.lines ?? [],
-            /** Total Bill after the previous-month absent credit. */
-            netBill: item.totalAssignedFee - absentCredit,
+            /** This period's bill after the previous-month absent credit. */
+            periodBill,
+            /** Payments made within the period. */
+            periodPaid: item.paidFee,
+            previousDues,
+            // Everything up to the end date: months before the period are added in,
+            // so any start date gives the same Total Bill / Paid / Pending.
+            /** Total Bill = this period's bill + everything billed before it. */
+            netBill: periodBill + previousDues.billed,
+            /** Paid = payments in the period + everything paid before it. */
+            paidFee: item.paidFee + previousDues.paid,
         };
     }).filter(item => {
         const hasSessions = item.totalAssignedFee > 0;
         const hasPayments = item.paidFee > 0;
         const hasCredit = item.absentCredit > 0;
+        const hasPrevious = item.previousDues.months.length > 0;
         if (therapyId && therapyId !== "ALL") return hasSessions || hasCredit;
-        return hasSessions || hasPayments || hasCredit;
+        return hasSessions || hasPayments || hasCredit || hasPrevious;
     });
 
 

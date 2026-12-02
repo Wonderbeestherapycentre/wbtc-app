@@ -8,7 +8,6 @@ import FeeFilterControls from "./FeeFilterControls";
 import { formatDateToLocal } from "@/lib/utils";
 import PaymentHistoryList from "@/components/fees/PaymentHistoryList";
 import { monthShort } from "@/lib/absent-credit";
-
 export default async function ChildFeePage({
     params,
     searchParams
@@ -85,7 +84,35 @@ export default async function ChildFeePage({
                                 ₹{summary.totalAssignedFee.toLocaleString()} − ₹{summary.absentCredit.toLocaleString()} absent credit
                             </p>
                         )}
+                        {summary.previousDues.months.length > 0 && (
+                            <p className="text-[10px] md:text-xs text-gray-400 mt-1">
+                                ₹{summary.periodBill.toLocaleString()} this period + ₹{summary.previousDues.billed.toLocaleString()} previous months
+                            </p>
+                        )}
                     </div>
+                    {summary.previousDues.months.length > 0 && (
+                        <div className={`bg-white dark:bg-neutral-900 p-2 md:p-4 rounded-xl shadow-sm border ${summary.previousDues.total > 0 ? "border-red-100 dark:border-red-900/40" : "border-gray-100 dark:border-neutral-800"}`}>
+                            <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">Previous Months Pending</h3>
+                            <div className="mt-2 flex items-baseline">
+                                <span className={`text-md md:text-3xl font-bold ${summary.previousDues.total > 0 ? "text-red-600" : "text-gray-900 dark:text-white"}`}>
+                                    ₹{summary.previousDues.total.toLocaleString()}
+                                </span>
+                            </div>
+                            <div className="mt-1 flex flex-col gap-0.5">
+                                {summary.previousDues.months.flatMap(m => m.credits).map((l, i) => (
+                                    <span key={i} className="text-[10px] md:text-xs text-emerald-600">
+                                        Less {monthShort(l.month)} absent · {l.therapyName} · {l.count} × ₹{l.fee.toLocaleString()} = −₹{l.amount.toLocaleString()}
+                                        {l.partial ? " (part)" : ""}
+                                    </span>
+                                ))}
+                                {summary.previousDues.advance > 0 && (
+                                    <span className="text-[10px] md:text-xs text-emerald-600">
+                                        Advance paid earlier: ₹{summary.previousDues.advance.toLocaleString()}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    )}
                     {summary.absentCredit > 0 && (
                         <div className="bg-white dark:bg-neutral-900 p-2 md:p-4 rounded-xl shadow-sm border border-emerald-100 dark:border-emerald-900/40">
                             <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">Previous Months Absent Credit</h3>
@@ -117,6 +144,11 @@ export default async function ChildFeePage({
                         <div className="mt-2 flex items-baseline">
                             <span className="text-md md:text-3xl font-bold text-emerald-600">₹{summary.paidFee.toLocaleString()}</span>
                         </div>
+                        {summary.previousDues.paid > 0 && (
+                            <p className="text-[10px] md:text-xs text-gray-400 mt-1">
+                                ₹{summary.periodPaid.toLocaleString()} this period + ₹{summary.previousDues.paid.toLocaleString()} earlier
+                            </p>
+                        )}
                     </div>
                     <div className="bg-white dark:bg-neutral-900 p-2 md:p-4 rounded-xl shadow-sm border border-gray-100 dark:border-neutral-800">
                         <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">Due</h3>
@@ -237,7 +269,7 @@ export default async function ChildFeePage({
                 <PaymentHistoryList
                     payments={payments}
                     child={child}
-                    summary={{ paidFee: summary.paidFee }}
+                    summary={{ paidFee: summary.periodPaid }}
                     role={session.user.role}
                 />
             </div>

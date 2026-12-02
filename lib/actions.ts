@@ -677,12 +677,20 @@ export async function updateAttendance(sessionId: string, status: "PRESENT" | "A
     }
 
     try {
+        const existing = await db.query.sessions.findFirst({
+            where: eq(sessions.id, sessionId),
+            columns: { status: true },
+        });
+        if (!existing) return { message: "Session not found" };
+
         const updateData: any = { attendance: status };
 
-        // Optional logic: If marked PRESENT, complete the session? 
-        // Let's keep it simple for now, or maybe only if it was SCHEDULED
+        // PRESENT completes the session. Switching away from PRESENT (Absent/Excused)
+        // un-completes it again, otherwise it stays locked (no edit/delete) as COMPLETED.
         if (status === "PRESENT") {
             updateData.status = "COMPLETED";
+        } else if (existing.status === "COMPLETED") {
+            updateData.status = "SCHEDULED";
         }
 
         await db.update(sessions)

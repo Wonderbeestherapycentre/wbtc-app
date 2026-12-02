@@ -28,6 +28,54 @@ body {
 }
 
 /*
+ * Form field text colours in light + dark mode.
+ * `color-scheme` makes native parts (date/month picker icons, <select> option
+ * lists, number spinners, autofill) follow the theme. Fields get an explicit
+ * foreground colour instead of inheriting one from whatever wraps them.
+ * Kept in the base layer so a text-* utility on a field still wins.
+ */
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+}
+
+@layer base {
+  input,
+  textarea,
+  select {
+    color: var(--foreground);
+  }
+
+  option,
+  optgroup {
+    color: var(--foreground);
+    background-color: var(--background);
+  }
+
+  /*
+   * Safety net: a field styled with a light background only (no dark:bg-*)
+   * stays light in dark mode, so its text must stay dark to remain readable.
+   */
+  @media (prefers-color-scheme: dark) {
+    :is(input, textarea, select):is(
+        [class*="bg-white"],
+        [class*="bg-slate-50"],
+        [class*="bg-gray-50"],
+        [class*="bg-gray-100"],
+        [class*="bg-neutral-50"]
+      ):not([class*="dark:bg-"]) {
+      color: #0f172a;
+      color-scheme: light;
+    }
+  }
+}
+
+/*
  * Dropdown arrow for every <select>. Many selects use `appearance-none`, which
  * hides the browser's arrow and makes them look like plain text boxes. This
  * draws one consistent chevron instead. (Unlayered on purpose, so it wins over

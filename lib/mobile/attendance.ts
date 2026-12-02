@@ -10,7 +10,8 @@ export type AttendanceValue = (typeof ATTENDANCE_VALUES)[number];
 
 /**
  * Mark attendance on one of the therapist's own sessions. Same rule as the
- * website's updateAttendance action: PRESENT also completes the session.
+ * website's updateAttendance action: PRESENT also completes the session, and
+ * ABSENT/EXCUSED on a completed session moves it back to SCHEDULED.
  */
 export async function markSessionAttendance(user: MobileUser, sessionId: unknown, attendance: unknown) {
     if (typeof sessionId !== "string" || !isUuid(sessionId)) throw new HttpError(400, "Invalid session.");
@@ -23,8 +24,10 @@ export async function markSessionAttendance(user: MobileUser, sessionId: unknown
     if (!existing) return null; // not found, or someone else's session
     if (existing.status === "CANCELLED") throw new HttpError(409, "This session was cancelled.");
 
-    const update: { attendance: AttendanceValue; status?: "COMPLETED" } = { attendance: attendance as AttendanceValue };
+    const update: { attendance: AttendanceValue; status?: "COMPLETED" | "SCHEDULED" } = { attendance: attendance as AttendanceValue };
     if (attendance === "PRESENT") update.status = "COMPLETED";
+    // Switching away from PRESENT un-completes the session (same as the website).
+    else if (existing.status === "COMPLETED") update.status = "SCHEDULED";
     await db.update(sessions).set(update).where(own);
 
     const updated = await db.query.sessions.findFirst({

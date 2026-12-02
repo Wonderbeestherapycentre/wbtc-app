@@ -24,7 +24,26 @@ interface FeeSummaryItem {
     /** Previous-month absent credit deducted from this bill. */
     absentCredit?: number;
     absentCreditLines?: { month: string; therapyName: string; count: number; fee: number; amount: number; partial?: boolean }[];
-    /** Total Bill after the absent credit. */
+    /** This period's bill after the absent credit. */
+    periodBill?: number;
+    /** Payments made within the period. */
+    periodPaid?: number;
+    /** Months before the period (oldest first): billed, paid, still due, and any advance paid earlier. */
+    previousDues?: {
+        billed: number;
+        paid: number;
+        total: number;
+        advance: number;
+        months: {
+            month: string;
+            gross: number;
+            credits: { month: string; therapyName: string; count: number; fee: number; amount: number; partial?: boolean }[];
+            billed: number;
+            paid: number;
+            due: number;
+        }[];
+    };
+    /** Total Bill = period bill + everything billed before it (paidFee likewise includes earlier payments). */
     netBill?: number;
 }
 
@@ -123,7 +142,8 @@ export default function FeesTable({ data, role }: FeesTableProps) {
                                                             </span>
                                                         );
                                                     })}
-                                                    {item.absentCreditLines?.map((l, i) => (
+                                                    {/* Absent history: earlier months' credits (oldest first), then this period's. */}
+                                                    {[...(item.previousDues?.months.flatMap(m => m.credits) ?? []), ...(item.absentCreditLines ?? [])].map((l, i) => (
                                                         <span key={`credit-${i}`} className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap" title={`${l.count} absent ${l.therapyName} session(s) in ${monthShort(l.month)}${l.partial ? " — only part fits this bill, the rest carries forward" : ""}`}>
                                                             Less {monthShort(l.month)} absent {shortName(l.therapyName)}({l.count}){l.fee}{l.partial ? " (part)" : ""}=−{l.amount.toLocaleString()}
                                                         </span>
@@ -138,6 +158,11 @@ export default function FeesTable({ data, role }: FeesTableProps) {
                                                             ₹{item.totalAssignedFee.toLocaleString()} − ₹{item.absentCredit.toLocaleString()} absent credit
                                                         </span>
                                                     )}
+                                                    {!!item.previousDues?.months.length && (
+                                                        <span className="text-[10px] text-gray-400 font-medium whitespace-nowrap">
+                                                            ₹{(item.periodBill ?? 0).toLocaleString()} this period + ₹{item.previousDues.billed.toLocaleString()} previous
+                                                        </span>
+                                                    )}
                                                     {/* <span className="text-[10px] text-gray-400 font-medium">
                                                         {item.present + item.absent} total ({Object.entries(item.assignedTherapyBreakdown).map(([k, v]) => `${k}=${v}`).join(", ")})
                                                     </span> */}
@@ -150,7 +175,14 @@ export default function FeesTable({ data, role }: FeesTableProps) {
                                                 </div>
                                             </td> */}
                                             <td className="px-6 py-4 text-right">
-                                                <span className="text-sm font-medium text-emerald-600">₹{item.paidFee.toLocaleString()}</span>
+                                                <div className="flex flex-col items-end">
+                                                    <span className="text-sm font-medium text-emerald-600">₹{item.paidFee.toLocaleString()}</span>
+                                                    {!!item.previousDues?.paid && (
+                                                        <span className="text-[10px] text-gray-400 font-medium whitespace-nowrap">
+                                                            ₹{(item.periodPaid ?? 0).toLocaleString()} this period + ₹{item.previousDues.paid.toLocaleString()} earlier
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </td>
                                             <td className="px-6 py-4 text-right">
                                                 <span className={`text-sm font-bold ${pending > 0 ? 'text-red-600' : 'text-gray-400'}`}>

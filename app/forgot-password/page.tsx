@@ -33,7 +33,7 @@ export default function ForgotPasswordPage() {
                             placeholder="Email address"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:ring-2 focus:ring-amber-400 focus:border-transparent outline-none transition-all text-sm"
+                            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 text-slate-900 placeholder:text-slate-400 [color-scheme:light] border border-slate-200 focus:ring-2 focus:ring-amber-400 focus:border-transparent outline-none transition-all text-sm"
                         />
                     </div>
 

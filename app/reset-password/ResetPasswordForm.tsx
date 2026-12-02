@@ -32,7 +32,7 @@ export default function ResetPasswordForm({ token }: { token: string }) {
     }
 
     const inputClass =
-        "w-full pl-10 pr-10 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:ring-2 focus:ring-amber-400 focus:border-transparent outline-none transition-all text-sm";
+        "w-full pl-10 pr-10 py-2.5 rounded-xl bg-slate-50 text-slate-900 placeholder:text-slate-400 [color-scheme:light] border border-slate-200 focus:ring-2 focus:ring-amber-400 focus:border-transparent outline-none transition-all text-sm";
 
     const error = clientError || (state.status === "error" ? state.message : "");
 
